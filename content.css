@@ -1,0 +1,107 @@
+/* Lattes Certificados — Estilos injetados no currículo público */
+
+/* Wrapper inline — fica na mesma linha do texto, ao final */
+.lc-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  vertical-align: middle;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+/* Botão base */
+.lc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  background: transparent;
+  transition: background 0.15s, transform 0.1s, opacity 0.15s;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.lc-btn:hover  { transform: scale(1.15); }
+.lc-btn:active { transform: scale(0.95); }
+
+.lc-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* Clipe — sempre visível, discreto */
+.lc-btn--empty {
+  opacity: 0.4;
+  color: #666;
+}
+.lc-btn--empty:hover {
+  opacity: 1;
+  background: rgba(0,0,0,0.06);
+  color: #222;
+}
+
+/* PDF vermelho — sempre visível */
+.lc-btn--attached {
+  opacity: 1;
+  color: #c0392b;
+}
+.lc-btn--attached:hover {
+  background: rgba(192,57,43,0.1);
+}
+
+/* Lápis azul — oculto, aparece no hover do grupo */
+.lc-btn--edit {
+  opacity: 0;
+  color: #2980b9;
+  pointer-events: none;
+}
+.lc-btn--edit:hover {
+  background: rgba(41,128,185,0.12);
+}
+
+/* X — oculto, aparece no hover do grupo */
+.lc-btn--remove {
+  opacity: 0;
+  color: #aaa;
+  pointer-events: none;
+}
+.lc-btn--remove:hover {
+  background: rgba(0,0,0,0.07);
+  color: #c0392b;
+}
+
+/* Revela lápis e X ao passar o mouse no grupo */
+.lc-wrap:hover .lc-btn--edit,
+.lc-wrap:hover .lc-btn--remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Toast */
+.lc-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(12px);
+  background: #1a1a2e;
+  color: #fff;
+  font-family: 'Segoe UI', Arial, sans-serif;
+  font-size: 13px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+  z-index: 999999;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.lc-toast--error   { background: #c0392b; }
+.lc-toast--visible { opacity: 1; transform: translateX(-50%) translateY(0); }

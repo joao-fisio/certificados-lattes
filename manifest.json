@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Lattes Certificados",
+  "version": "1.0.0",
+  "description": "Anexe comprovantes PDF às atividades do seu currículo Lattes",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://lattes.cnpq.br/*",
+    "*://buscatextual.cnpq.br/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://lattes.cnpq.br/*",
+        "*://buscatextual.cnpq.br/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
