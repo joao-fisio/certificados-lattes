@@ -1,3 +1,5 @@
+![Capa do projeto](images/arte_certificados_lattes.png)
+
 # 🎓 Certificados Lattes (Extensão para Navegador)
 
 O **Certificados Lattes** é uma extensão de navegador desenvolvida para ajudar a organizar certificados, diplomas e comprovantes salvos localmente, vinculando-os diretamente às atividades cadastradas no Currículo Lattes.
