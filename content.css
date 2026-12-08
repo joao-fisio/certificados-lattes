@@ -1,107 +1,193 @@
-/* Lattes Certificados — Estilos injetados no currículo público */
+/* Lattes Certificados — estilos injetados no currículo
+   Paleta alinhada ao Padrão Digital gov.br usado pelo novo Lattes. */
 
-/* Wrapper inline — fica na mesma linha do texto, ao final */
+/* Grupo de ícones, na mesma linha do texto do item.
+   A margem direita negativa anula a largura do grupo (e do espaço que o
+   precede) no fluxo do texto: ele nunca força uma quebra de linha nem
+   fica sozinho numa linha — no limite, "pendura" na margem direita. */
 .lc-wrap {
-  display: inline-flex;
+  position: relative;
+  display: inline-flex !important;
   align-items: center;
-  gap: 1px;
+  margin: -3px -32px -3px 4px;
+  padding: 0;
   vertical-align: middle;
-  margin-left: 6px;
   white-space: nowrap;
+  line-height: 1;
+  font-size: 0;
+  text-indent: 0;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* Botão base */
-.lc-btn {
+/* Botão base — "all: unset" isola dos estilos de botão do site */
+.lc-wrap .lc-btn {
+  all: unset;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   cursor: pointer;
+  color: #6b6b6b;
   background: transparent;
-  transition: background 0.15s, transform 0.1s, opacity 0.15s;
-  flex-shrink: 0;
-  vertical-align: middle;
+  transition: background-color .15s ease, color .15s ease, opacity .15s ease, transform .12s ease;
 }
 
-.lc-btn:hover  { transform: scale(1.15); }
-.lc-btn:active { transform: scale(0.95); }
-
-.lc-btn svg {
-  width: 14px;
-  height: 14px;
+.lc-wrap .lc-btn svg {
   display: block;
-}
-
-/* Clipe — sempre visível, discreto */
-.lc-btn--empty {
-  opacity: 0.4;
-  color: #666;
-}
-.lc-btn--empty:hover {
-  opacity: 1;
-  background: rgba(0,0,0,0.06);
-  color: #222;
-}
-
-/* PDF vermelho — sempre visível */
-.lc-btn--attached {
-  opacity: 1;
-  color: #c0392b;
-}
-.lc-btn--attached:hover {
-  background: rgba(192,57,43,0.1);
-}
-
-/* Lápis azul — oculto, aparece no hover do grupo */
-.lc-btn--edit {
-  opacity: 0;
-  color: #2980b9;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   pointer-events: none;
 }
-.lc-btn--edit:hover {
-  background: rgba(41,128,185,0.12);
+
+.lc-wrap .lc-btn:active { transform: scale(.92); }
+
+.lc-wrap .lc-btn:focus-visible {
+  outline: 2px dashed #c2850c;
+  outline-offset: 1px;
 }
 
-/* X — oculto, aparece no hover do grupo */
-.lc-btn--remove {
-  opacity: 0;
-  color: #aaa;
-  pointer-events: none;
-}
-.lc-btn--remove:hover {
-  background: rgba(0,0,0,0.07);
-  color: #c0392b;
-}
-
-/* Revela lápis e X ao passar o mouse no grupo */
-.lc-wrap:hover .lc-btn--edit,
-.lc-wrap:hover .lc-btn--remove {
+/* ── Sem anexo: clipe discreto, realça ao passar o mouse no item ───────────── */
+.lc-wrap .lc-btn--empty { opacity: .35; }
+.lc-host:hover .lc-btn--empty { opacity: .7; }
+.lc-wrap .lc-btn--empty:hover,
+.lc-wrap .lc-btn--empty:focus-visible {
   opacity: 1;
-  pointer-events: auto;
+  color: #1351b4;
+  background: rgba(19, 81, 180, .1);
 }
 
-/* Toast */
+/* ── Com anexo: selo PDF vermelho, sempre visível ──────────────────────────── */
+.lc-wrap .lc-btn--attached {
+  color: #c0392b;
+  background: rgba(192, 57, 43, .09);
+}
+.lc-wrap .lc-btn--attached:hover,
+.lc-wrap .lc-btn--attached:focus-visible {
+  background: rgba(192, 57, 43, .18);
+}
+
+/* ── Lápis e X: mini barra flutuante à direita do PDF ─────────────────────────
+   Aparece ao passar o mouse ou navegar pelo teclado, sem empurrar o texto. */
+.lc-wrap .lc-tools {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 5px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .06);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-4px, -50%);
+  transition: opacity .15s ease, transform .15s ease, visibility 0s linear .15s;
+}
+.lc-wrap:hover .lc-tools,
+.lc-wrap:focus-within .lc-tools {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%);
+  transition: opacity .15s ease, transform .15s ease, visibility 0s;
+}
+
+.lc-wrap .lc-btn--edit:hover,
+.lc-wrap .lc-btn--edit:focus-visible {
+  color: #1351b4;
+  background: rgba(19, 81, 180, .1);
+}
+.lc-wrap .lc-btn--remove:hover,
+.lc-wrap .lc-btn--remove:focus-visible {
+  color: #c0392b;
+  background: rgba(192, 57, 43, .1);
+}
+
+/* Telas de toque (sem hover): lápis e X sempre à mostra, na própria linha */
+@media (hover: none) {
+  .lc-wrap .lc-btn--empty { opacity: .6; }
+  .lc-wrap .lc-tools {
+    position: static;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lc-wrap .lc-btn,
+  .lc-wrap .lc-tools,
+  .lc-toast { transition: none !important; }
+}
+
+/* Alto contraste do Windows: bordas do sistema para os controles continuarem visíveis */
+@media (forced-colors: active) {
+  .lc-wrap .lc-btn { border: 1px solid ButtonText; }
+  .lc-wrap .lc-tools { border: 1px solid CanvasText; }
+  .lc-toast { border: 1px solid CanvasText; }
+}
+
+/* Não aparece na impressão / PDF do currículo */
+@media print {
+  .lc-wrap, .lc-toast { display: none !important; }
+}
+
+/* ── Toast ─────────────────────────────────────────────────────────────────── */
 .lc-toast {
   position: fixed;
-  bottom: 24px;
   left: 50%;
-  transform: translateX(-50%) translateY(12px);
-  background: #1a1a2e;
-  color: #fff;
-  font-family: 'Segoe UI', Arial, sans-serif;
-  font-size: 13px;
-  padding: 10px 18px;
+  bottom: 24px;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: min(92vw, 520px);
+  padding: 12px 18px;
   border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.25);
-  z-index: 999999;
+  background: #071d41;
+  color: #fff;
+  font: 500 14px/1.45 Rawline, Raleway, "Segoe UI", Arial, sans-serif;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .28);
   opacity: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transform: translate(-50%, 12px);
+  transition: opacity .22s ease, transform .22s ease;
   pointer-events: none;
-  white-space: nowrap;
 }
-.lc-toast--error   { background: #c0392b; }
-.lc-toast--visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+.lc-toast--visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.lc-toast--error { background: #b42318; }
+
+.lc-toast__msg { overflow-wrap: anywhere; }
+
+.lc-toast__action {
+  all: unset;
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: #c5d4eb;
+  font: 700 13px/1.2 Rawline, Raleway, "Segoe UI", Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.lc-toast--error .lc-toast__action { color: #fff; text-decoration: underline; }
+.lc-toast__action:hover { background: rgba(255, 255, 255, .12); }
+.lc-toast__action:focus-visible { outline: 2px dashed #ffcd07; outline-offset: 2px; }
