@@ -1,12 +1,16 @@
-// Lattes Certificados — Content Script
+// Lattes Certificados — Content Script (núcleo)
 //
 // Dois modos:
 //  • modern — nova interface do currículo (busca-cv-lattes.cnpq.br, app Angular/gov.br).
 //  • legacy — interface antiga (buscatextual.cnpq.br / lattes.cnpq.br). Mantida para que
-//             anexos feitos na versão 1.x continuem acessíveis onde ela ainda existir.
+//             anexos feitos na versão 1.x continuem acessíveis e possam ser migrados.
 //
 // Os arquivos ficam no seu computador: guardamos apenas o "handle" (atalho com permissão)
-// no IndexedDB do próprio site do Lattes.
+// no IndexedDB do próprio site do Lattes. Configurações e marcações do LinkedIn ficam
+// no armazenamento local da extensão. Nada é enviado para servidor algum.
+//
+// Este arquivo expõe `globalThis.LattesCert` (visível só para os scripts da extensão)
+// para os módulos migracao.js e dossie/ui.js.
 
 (function () {
   'use strict';
@@ -19,12 +23,12 @@
   const contextAlive = () => !HAD_RUNTIME || !!(globalThis.chrome && chrome.runtime && chrome.runtime.id);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // Armazenamento (IndexedDB + cache em memória)
+  // Armazenamento dos anexos (IndexedDB do site + cache em memória)
   // ══════════════════════════════════════════════════════════════════════════
 
   const STORE_CFG = MODE === 'modern'
-    ? { db: 'lattes_cert_v2', store: 'attachments', keyPath: 'key' }
-    : { db: 'lattes_cert_idb', store: 'handles', keyPath: null }; // formato da v1
+    ? { db: 'lattes_cert_v2', version: 2, store: 'attachments', keyPath: 'key', meta: 'meta' }
+    : { db: 'lattes_cert_idb', version: 1, store: 'handles', keyPath: null, meta: null }; // formato da v1
 
   const store = (() => {
     let dbPromise = null;
@@ -33,13 +37,14 @@
     function open() {
       if (dbPromise) return dbPromise;
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open(STORE_CFG.db, 1);
+        const req = indexedDB.open(STORE_CFG.db, STORE_CFG.version);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains(STORE_CFG.store)) {
             if (STORE_CFG.keyPath) db.createObjectStore(STORE_CFG.store, { keyPath: STORE_CFG.keyPath });
             else db.createObjectStore(STORE_CFG.store);
           }
+          if (STORE_CFG.meta && !db.objectStoreNames.contains(STORE_CFG.meta)) db.createObjectStore(STORE_CFG.meta);
         };
         req.onsuccess = () => {
           const db = req.result;
@@ -48,26 +53,26 @@
           resolve(db);
         };
         req.onerror = () => { dbPromise = null; reject(req.error); };
-        req.onblocked = () => { dbPromise = null; reject(new Error('IndexedDB bloqueado')); };
+        // onblocked: outra aba com versão antiga aberta — o onsuccess chega quando ela fechar
       });
       return dbPromise;
     }
 
-    async function tx(mode, fn) {
+    async function tx(storeName, mode, fn) {
       const db = await open();
       return new Promise((resolve, reject) => {
-        const t = db.transaction(STORE_CFG.store, mode);
+        const t = db.transaction(storeName, mode);
         let result;
         t.oncomplete = () => resolve(result);
         t.onerror = () => reject(t.error);
         t.onabort = () => reject(t.error || new Error('Transação abortada'));
-        result = fn(t.objectStore(STORE_CFG.store));
+        result = fn(t.objectStore(storeName));
       });
     }
 
     async function loadAll() {
       const fresh = new Map();
-      await tx('readonly', (os) => {
+      await tx(STORE_CFG.store, 'readonly', (os) => {
         os.openCursor().onsuccess = (e) => {
           const cur = e.target.result;
           if (!cur) return;
@@ -84,19 +89,45 @@
     }
 
     async function put(rec) {
-      await tx('readwrite', (os) => {
+      await tx(STORE_CFG.store, 'readwrite', (os) => {
         if (STORE_CFG.keyPath) os.put(rec);
         else os.put({ handle: rec.handle, name: rec.name }, rec.key);
       });
       cache.set(rec.key, rec);
     }
 
+    async function putMany(recs) {
+      await tx(STORE_CFG.store, 'readwrite', (os) => {
+        for (const rec of recs) {
+          if (STORE_CFG.keyPath) os.put(rec);
+          else os.put({ handle: rec.handle, name: rec.name }, rec.key);
+        }
+      });
+      recs.forEach((rec) => cache.set(rec.key, rec));
+    }
+
     async function remove(key) {
-      await tx('readwrite', (os) => os.delete(key));
+      await tx(STORE_CFG.store, 'readwrite', (os) => os.delete(key));
       cache.delete(key);
     }
 
-    return { loadAll, put, remove, get: (k) => cache.get(k) || null };
+    async function getMeta(key) {
+      if (!STORE_CFG.meta) return null;
+      let out = null;
+      await tx(STORE_CFG.meta, 'readonly', (os) => { os.get(key).onsuccess = (e) => { out = e.target.result ?? null; }; });
+      return out;
+    }
+
+    async function setMeta(key, value) {
+      if (!STORE_CFG.meta) return;
+      await tx(STORE_CFG.meta, 'readwrite', (os) => os.put(value, key));
+    }
+
+    return {
+      loadAll, put, putMany, remove, getMeta, setMeta,
+      get: (k) => cache.get(k) || null,
+      all: () => [...cache.values()],
+    };
   })();
 
   // Sincroniza abas abertas do mesmo site
@@ -109,6 +140,77 @@
     };
   } catch (_) { /* BroadcastChannel indisponível: segue sem sincronizar abas */ }
   const notifyOtherTabs = () => { try { channel && channel.postMessage('changed'); } catch (_) {} };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Configurações da extensão (chrome.storage.local) — LinkedIn, dossiê, migração
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const ext = (() => {
+    const area = globalThis.chrome && chrome.storage && chrome.storage.local;
+    const mem = new Map(); // só quando não há chrome.storage (ex.: testes)
+    return {
+      async get(keys) {
+        if (area) return area.get(keys);
+        if (keys == null) return Object.fromEntries(mem);
+        const out = {};
+        [].concat(keys).forEach((k) => { if (mem.has(k)) out[k] = mem.get(k); });
+        return out;
+      },
+      async set(obj) {
+        if (area) return area.set(obj);
+        Object.entries(obj).forEach(([k, v]) => mem.set(k, v));
+        listeners.forEach((fn) => fn(Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { newValue: v }]))));
+      },
+      async remove(keys) {
+        if (area) return area.remove(keys);
+        [].concat(keys).forEach((k) => mem.delete(k));
+        listeners.forEach((fn) => fn(Object.fromEntries([].concat(keys).map((k) => [k, { newValue: undefined }]))));
+      },
+    };
+  })();
+  const listeners = [];
+  try {
+    if (globalThis.chrome && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === 'local') listeners.forEach((fn) => fn(changes));
+      });
+    }
+  } catch (_) {}
+
+  const settings = { linkedin: false };
+  const liFlags = new Set();
+
+  async function loadSettings() {
+    const all = (await ext.get(null)) || {};
+    settings.linkedin = !!(all.settings && all.settings.linkedin);
+    liFlags.clear();
+    for (const k of Object.keys(all)) if (k.startsWith('li:')) liFlags.add(k.slice(3));
+  }
+
+  listeners.push((changes) => {
+    let touched = false;
+    for (const [k, ch] of Object.entries(changes)) {
+      if (k === 'settings') { settings.linkedin = !!(ch.newValue && ch.newValue.linkedin); touched = true; }
+      if (k.startsWith('li:')) { ch.newValue ? liFlags.add(k.slice(3)) : liFlags.delete(k.slice(3)); touched = true; }
+    }
+    if (touched) scheduleScan();
+  });
+
+  async function toggleLinkedIn(key) {
+    const on = !liFlags.has(key);
+    // atualiza já a interface; o armazenamento confirma em seguida
+    on ? liFlags.add(key) : liFlags.delete(key);
+    scan();
+    try {
+      if (on) await ext.set({ ['li:' + key]: Date.now() });
+      else await ext.remove('li:' + key);
+    } catch (err) {
+      console.error('[Lattes Cert]', err);
+      on ? liFlags.delete(key) : liFlags.add(key);
+      scan();
+      showToast('Não foi possível salvar a marcação do LinkedIn.', { error: true });
+    }
+  }
 
   // ══════════════════════════════════════════════════════════════════════════
   // Utilidades de texto / chave
@@ -280,11 +382,62 @@
           if (n > 1) key += `#${n}`;
 
           taken.add(el);
-          items.push({ host: el, anchor: spot.anchor, before: spot.before, key, cv, section, domId });
+          items.push({ host: el, anchor: spot.anchor, before: spot.before, key, cv, section, domId, panel });
         }
       }
     }
     return items;
+  }
+
+  // Título da seção (texto do cabeçalho do accordion)
+  function sectionTitle(panel) {
+    const header = document.getElementById(panel.getAttribute('aria-labelledby') || '');
+    const t = header && (header.querySelector('.accordion-header-title') || header);
+    return t ? t.textContent.replace(/\s+/g, ' ').trim() : panel.id.replace(/-panel$/, '');
+  }
+
+  // Rótulo limpo do item (usado no dossiê, na migração e nos registros)
+  function labelOf(item) {
+    const el = item.host;
+    const t = (sel) => rawText(q(el, sel));
+    let s;
+    switch (item.section) {
+      case 'formacao':
+      case 'pos-doutorado':
+        s = [t(':scope > h3'), t(':scope > .body > p.font-500')].filter(Boolean).join(' — ');
+        break;
+      case 'atuacao-profissional':
+        s = [t('.atuacao-periodo'), rawText(q(el, '.atuacao-detalhe > p'), '.text-italic')].filter(Boolean).join(' ');
+        break;
+      case 'projetos':
+        s = [t(':scope > .col-auto'), t('p.titulo')].filter(Boolean).join(' ');
+        break;
+      default:
+        s = el.tagName === 'LI' ? rawText(el.firstElementChild && el.firstElementChild.tagName === 'P' ? el.firstElementChild : el) : rawText(el);
+    }
+    return (s || rawText(el))
+      .replace(/\s*Citações:.*$/i, '')
+      .replace(/\s+([,.;:)])/g, '$1')
+      .replace(/\(\s+/g, '(')
+      .replace(/\.\s*\./g, '.')
+      .replace(/\.\s*,/g, '.')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Subgrupo do item (tipo de produção, instituição, tipo de projeto…)
+  function groupOf(item) {
+    if (item.section === 'atuacao-profissional') {
+      const inst = item.host.closest('.atuacao');
+      const h = inst && q(inst, ':scope > h3');
+      return h ? h.textContent.replace(/\s+/g, ' ').trim().replace(/\.$/, '') : null;
+    }
+    const heads = item.panel.querySelectorAll('h3.production-title, h4.subcategory-title, app-projetos-pesquisa > h3');
+    let found = null;
+    for (const h of heads) {
+      if (h.compareDocumentPosition(item.host) & Node.DOCUMENT_POSITION_FOLLOWING) found = h;
+    }
+    return found ? found.textContent.replace(/\s+/g, ' ').trim() : null;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -314,6 +467,67 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  // Leitura dos arquivos e permissões
+  // ══════════════════════════════════════════════════════════════════════════
+  //
+  // O navegador pede autorização para ler cada arquivo de novo a cada sessão.
+  // Se o usuário indicar a pasta onde guarda os certificados ("pasta raiz"),
+  // uma única autorização vale para todos os arquivos dentro dela.
+
+  async function getRoot() {
+    try { return await store.getMeta('root'); } catch (_) { return null; }
+  }
+  async function setRoot(dir) { await store.setMeta('root', dir); }
+
+  async function pickRoot() {
+    const dir = await window.showDirectoryPicker({ id: 'lattes-certificados-raiz', mode: 'read' });
+    if (MODE === 'modern') await setRoot(dir);
+    return dir;
+  }
+
+  async function fileFromRoot(root, handle) {
+    let rel = null;
+    try { rel = await root.resolve(handle); } catch (_) { rel = null; }
+    if (!rel || !rel.length) return null;
+    try {
+      let d = root;
+      for (const part of rel.slice(0, -1)) d = await d.getDirectoryHandle(part);
+      const fh = await d.getFileHandle(rel[rel.length - 1]);
+      return await fh.getFile();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // interactive: pode abrir pedidos de autorização (exige clique recente do usuário)
+  async function readFile(rec, { interactive = true } = {}) {
+    const h = rec.handle;
+    if (await h.queryPermission({ mode: 'read' }) === 'granted') return h.getFile();
+
+    const root = MODE === 'modern' ? await getRoot() : null;
+    if (root) {
+      let p = await root.queryPermission({ mode: 'read' });
+      if (p !== 'granted' && interactive) p = await root.requestPermission({ mode: 'read' });
+      if (p === 'granted') {
+        const f = await fileFromRoot(root, h);
+        if (f) return f;
+      }
+    }
+    if (!interactive) {
+      const e = new Error('Sem permissão de leitura');
+      e.name = 'NotAllowedError';
+      throw e;
+    }
+    const p2 = await h.requestPermission({ mode: 'read' });
+    if (p2 !== 'granted') {
+      const e = new Error('Permissão negada');
+      e.name = 'NotAllowedError';
+      throw e;
+    }
+    return h.getFile();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   // Ações
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -338,7 +552,7 @@
         rec.cv = item.cv;
         rec.section = item.section;
         rec.domId = item.domId;
-        rec.label = rawText(item.host).slice(0, 160);
+        rec.label = labelOf(item).slice(0, 300);
       }
       await store.put(rec);
       notifyOtherTabs();
@@ -356,15 +570,8 @@
   async function openFile(key) {
     const rec = store.get(key);
     if (!rec) { showToast('Anexo não encontrado. Anexe o arquivo novamente.', { error: true }); return; }
-    const { handle, name } = rec;
     try {
-      let perm = await handle.queryPermission({ mode: 'read' });
-      if (perm !== 'granted') perm = await handle.requestPermission({ mode: 'read' });
-      if (perm !== 'granted') {
-        showToast('Sem permissão para ler o arquivo. Clique de novo e escolha “Permitir”.', { error: true });
-        return;
-      }
-      const file = await handle.getFile();
+      const file = await readFile(rec, { interactive: true });
       const url = URL.createObjectURL(file);
       setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
       const win = window.open(url, '_blank');
@@ -377,9 +584,11 @@
     } catch (err) {
       console.error('[Lattes Cert]', err);
       if (err && err.name === 'NotFoundError') {
-        showToast(`“${name}” não está mais no lugar de antes (foi movido, renomeado ou apagado). Use o lápis para escolher o arquivo de novo.`, { error: true, duration: 7000 });
+        showToast(`“${rec.name}” não está mais no lugar de antes (foi movido, renomeado ou apagado). Use o lápis para escolher o arquivo de novo.`, { error: true, duration: 7000 });
+      } else if (err && err.name === 'NotAllowedError') {
+        showToast('Sem permissão para ler o arquivo. Clique de novo e escolha “Permitir”.', { error: true });
       } else {
-        showToast(`Não foi possível abrir “${name}”.`, { error: true });
+        showToast(`Não foi possível abrir “${rec.name}”.`, { error: true });
       }
     }
   }
@@ -416,6 +625,8 @@
     pdf: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    linkedin: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="lc-li-box" x="2.75" y="2.75" width="18.5" height="18.5" rx="4"/><path class="lc-li-glyph" d="M7.75 10.75v5.75M7.75 7.6v.05M11.25 16.5v-5.75m0 2.4c0-1.55 1.05-2.65 2.5-2.65s2.5 1.05 2.5 2.65v3.35"/></svg>',
+    book: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="7" x2="16" y2="7"/><line x1="9" y1="11" x2="14" y2="11"/></svg>',
   };
 
   function makeButton(cls, icon, label, onClick) {
@@ -433,12 +644,23 @@
     return b;
   }
 
-  function makeGroup(item, rec) {
-    const wrap = document.createElement('span');
-    wrap.className = 'lc-wrap' + (rec ? ' lc-wrap--attached' : '');
-    wrap.dataset.lcKey = item.key;
-    wrap.dataset.lcState = rec ? rec.name : '';
+  // Assinatura do estado visual do item (anexo + LinkedIn): muda → redesenha
+  function signature(key) {
+    const rec = store.get(key);
+    let s = rec ? 'a:' + rec.name : 'e';
+    if (settings.linkedin) s += liFlags.has(key) ? '|li1' : '|li0';
+    return s;
+  }
 
+  function makeGroup(item, sig) {
+    const rec = store.get(item.key);
+    const wrap = document.createElement('span');
+    wrap.className = 'lc-wrap' + (rec ? ' lc-wrap--attached' : '') + (settings.linkedin ? ' lc-wrap--li' : '');
+    wrap.dataset.lcKey = item.key;
+    wrap.dataset.lcState = sig;
+
+    const main = document.createElement('span');
+    main.className = 'lc-main';
     if (rec) {
       // Lápis e X ficam numa mini barra flutuante (não empurra o texto no hover)
       const tools = document.createElement('span');
@@ -447,12 +669,22 @@
         makeButton('lc-btn--edit', 'pencil', 'Trocar arquivo', () => pickFile(item)),
         makeButton('lc-btn--remove', 'x', 'Remover anexo', () => removeAttachment(item.key)),
       );
-      wrap.append(
+      main.append(
         makeButton('lc-btn--attached', 'pdf', `Abrir comprovante: ${rec.name}`, () => openFile(item.key)),
         tools,
       );
     } else {
-      wrap.append(makeButton('lc-btn--empty', 'clip', 'Anexar comprovante (PDF)', () => pickFile(item)));
+      main.append(makeButton('lc-btn--empty', 'clip', 'Anexar comprovante (PDF)', () => pickFile(item)));
+    }
+    wrap.append(main);
+
+    if (settings.linkedin) {
+      const on = liFlags.has(item.key);
+      const li = makeButton('lc-btn--li' + (on ? ' is-on' : ''), 'linkedin',
+        on ? 'Publicado no LinkedIn — clique para desmarcar' : 'Marcar como publicado no LinkedIn',
+        () => toggleLinkedIn(item.key));
+      li.setAttribute('aria-pressed', on ? 'true' : 'false');
+      wrap.append(li);
     }
     return wrap;
   }
@@ -462,6 +694,24 @@
       if (c.nodeType === 1 && c.classList.contains('lc-wrap')) return c;
     }
     return null;
+  }
+
+  // Botão "Gerar dossiê" na barra de ações do currículo
+  function ensureToolbar() {
+    if (MODE !== 'modern' || !currentCvId()) return;
+    const bar = document.querySelector('.cv-topbar .anchors-actions, .anchors-actions');
+    if (!bar || bar.querySelector('.lc-dossie-btn')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lc-dossie-btn';
+    b.title = 'Gerar um PDF único com capa, sumário clicável e todos os comprovantes anexados';
+    b.innerHTML = ICONS.book + '<span>Gerar dossiê PDF</span>';
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (LC.openDossier) LC.openDossier();
+    });
+    bar.appendChild(b);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -480,16 +730,16 @@
     if (!ready) return;
     if (!contextAlive()) { observer.disconnect(); return; }
 
+    ensureToolbar();
     const items = MODE === 'modern' ? findModernItems(panels) : findLegacyItems();
     for (const item of items) {
-      const rec = store.get(item.key);
-      const state = rec ? rec.name : '';
+      const sig = signature(item.key);
       const existing = ownWrap(item.anchor);
-      if (existing && existing.dataset.lcKey === item.key && existing.dataset.lcState === state) continue;
+      if (existing && existing.dataset.lcKey === item.key && existing.dataset.lcState === sig) continue;
 
       let wrap = wrapCache.get(item.key);
-      if (!wrap || wrap.dataset.lcState !== state) {
-        wrap = makeGroup(item, rec);
+      if (!wrap || wrap.dataset.lcState !== sig) {
+        wrap = makeGroup(item, sig);
         wrapCache.set(item.key, wrap);
       }
       if (existing) existing.replaceWith(wrap);
@@ -507,9 +757,8 @@
   }
 
   // Nossos elementos só entram no DOM já montados, então basta olhar a raiz
-  const isOurNode = (n) =>
-    n.nodeType === 1 && (n.classList.contains('lc-wrap') || n.classList.contains('lc-toast'));
-  const OURS_SEL = '.lc-wrap, .lc-toast';
+  const OURS_SEL = '.lc-wrap, .lc-toast, .lc-overlay, .lc-banner, .lc-dossie-btn';
+  const isOurNode = (n) => n.nodeType === 1 && n.matches(OURS_SEL);
 
   // Interface nova: varre, de forma síncrona, só as seções que mudaram
   // (o callback do MutationObserver roda antes da próxima pintura da tela).
@@ -527,11 +776,12 @@
 
     const panels = new Set();
     const panelOf = new Map(); // memoriza a seção de cada elemento-alvo
+    let outside = false;
     for (const r of records) {
       if (r.type === 'childList') {
         let added = false;
         for (const n of r.addedNodes) if (!isOurNode(n)) { added = true; break; }
-        if (!added) continue; // só remoções (ou nossos próprios ícones)
+        if (!added) continue; // só remoções (ou nossos próprios elementos)
       }
       const t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
       if (!t) continue;
@@ -544,6 +794,7 @@
       if (panel === false) continue;
       if (panel) { panels.add(panel); continue; }
 
+      outside = true;
       // Conteúdo novo fora de uma seção: pode trazer seções inteiras
       if (r.type !== 'childList') continue;
       for (const n of r.addedNodes) {
@@ -553,21 +804,12 @@
       }
     }
     if (panels.size) scan([...panels].filter((p) => p.isConnected));
+    else if (outside && ready) ensureToolbar();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
-  (async () => {
-    try {
-      await store.loadAll();
-    } catch (err) {
-      console.error('[Lattes Cert] Falha ao abrir o banco de anexos:', err);
-    }
-    ready = true;
-    scan();
-  })();
-
   // ══════════════════════════════════════════════════════════════════════════
-  // Toast
+  // Toast, janelas (modal) e avisos (banner) — usados também pelos módulos
   // ══════════════════════════════════════════════════════════════════════════
 
   let toastTimer = null;
@@ -600,7 +842,146 @@
     }
 
     document.body.appendChild(t);
-    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('lc-toast--visible')));
+    t.getBoundingClientRect(); // força o layout para a transição de entrada acontecer
+    t.classList.add('lc-toast--visible');
     toastTimer = setTimeout(close, duration);
   }
+
+  // Cria elementos: h('div.classe', { atributos }, ...filhos)
+  function h(tag, attrs, ...children) {
+    const [name, ...classes] = tag.split('.');
+    const el = document.createElement(name || 'div');
+    if (classes.length) el.className = classes.join(' ');
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'text') el.textContent = v;
+      else if (k === 'html') el.innerHTML = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'checked' || k === 'value' || k === 'disabled' || k === 'selected') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c != null && c !== false) el.append(c);
+    return el;
+  }
+
+  function modal({ title, subtitle, wide = false, onClose }) {
+    const prevFocus = document.activeElement;
+    const body = h('div.lc-modal__body');
+    const foot = h('div.lc-modal__foot');
+    const closeBtn = h('button.lc-modal__close', { type: 'button', 'aria-label': 'Fechar', html: ICONS.x });
+    const titleEl = h('h2.lc-modal__title', { id: 'lc-modal-title', text: title });
+    const sub = subtitle ? h('p.lc-modal__subtitle', { text: subtitle }) : null;
+    const dialog = h('div.lc-modal' + (wide ? '.lc-modal--wide' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lc-modal-title' },
+      h('div.lc-modal__head', null, h('div', null, titleEl, sub), closeBtn), body, foot);
+    const overlay = h('div.lc-overlay', null, dialog);
+    let busy = false;
+    const api = {
+      overlay, body, foot, dialog,
+      setBusy(v) { busy = v; closeBtn.disabled = v; },
+      setTitle(t) { titleEl.textContent = t; },
+      close() {
+        if (!overlay.isConnected) return;
+        overlay.classList.remove('lc-overlay--visible');
+        document.removeEventListener('keydown', onKey, true);
+        setTimeout(() => overlay.remove(), 200);
+        if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (_) {}
+        onClose && onClose();
+      },
+    };
+    function onKey(e) {
+      if (e.key === 'Escape' && !busy) { e.stopPropagation(); api.close(); }
+    }
+    closeBtn.addEventListener('click', () => { if (!busy) api.close(); });
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay && !busy) api.close(); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(overlay);
+    overlay.getBoundingClientRect();
+    overlay.classList.add('lc-overlay--visible');
+    setTimeout(() => { const f = dialog.querySelector('input, select, textarea, button.lc-primary'); if (f) f.focus(); }, 60);
+    return api;
+  }
+
+  function banner({ id, title, text, actions = [] }) {
+    if (document.querySelector(`.lc-banner[data-id="${id}"]`)) return null;
+    const el = h('div.lc-banner', { 'data-id': id, role: 'region', 'aria-label': title },
+      h('div.lc-banner__icon', { html: ICONS.book }),
+      h('div.lc-banner__content', null,
+        h('strong.lc-banner__title', { text: title }),
+        h('p.lc-banner__text', { text }),
+        h('div.lc-banner__actions', null, actions.map((a) => h('button.' + (a.primary ? 'lc-primary' : 'lc-secondary'), {
+          type: 'button', text: a.label, onclick: () => a.run(close),
+        })))));
+    function close() { el.classList.remove('lc-banner--visible'); setTimeout(() => el.remove(), 250); }
+    document.body.appendChild(el);
+    el.getBoundingClientRect();
+    el.classList.add('lc-banner--visible');
+    return { el, close };
+  }
+
+  // Expande todas as seções do currículo (necessário para dossiê e migração)
+  async function expandAllSections() {
+    const closed = [...document.querySelectorAll('.accordion-header[aria-expanded="false"]')];
+    if (closed.length) {
+      const btn = document.querySelector('.expand-all-sections-btn');
+      if (btn && /expandir/i.test(btn.textContent)) btn.click();
+      else closed.forEach((hd) => hd.click());
+    }
+    // espera as seções terminarem de renderizar (contagem estável)
+    let last = -1, stable = 0;
+    for (let i = 0; i < 60 && stable < 4; i++) {
+      await new Promise((r) => setTimeout(r, 120));
+      const n = document.querySelectorAll(`${PANEL_SEL} *`).length;
+      stable = n === last ? stable + 1 : 0;
+      last = n;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Mensagens do popup da extensão
+  // ══════════════════════════════════════════════════════════════════════════
+
+  try {
+    if (globalThis.chrome && chrome.runtime && chrome.runtime.onMessage) {
+      chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+        if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('lc:')) return;
+        const cv = currentCvId();
+        if (msg.type === 'lc:ping') {
+          const attached = cv ? store.all().filter((r) => r.cv === cv).length : store.all().length;
+          reply({ ok: true, mode: MODE, isCv: MODE === 'modern' && !!cv, attached, ready });
+        } else if (msg.type === 'lc:dossie') {
+          if (LC.openDossier) LC.openDossier();
+          reply({ ok: !!LC.openDossier });
+        } else if (msg.type === 'lc:migracao') {
+          if (LC.openMigration) LC.openMigration();
+          reply({ ok: !!LC.openMigration });
+        }
+      });
+    }
+  } catch (_) {}
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Interface compartilhada com os módulos (migracao.js, dossie/ui.js)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const LC = {
+    MODE, store, ext, settings, ICONS, PANEL_SEL,
+    rawText, labelOf, findModernItems, sectionTitle, groupOf, currentCvId, expandAllSections,
+    readFile, getRoot, setRoot, pickRoot, fileFromRoot,
+    scan, notifyOtherTabs, showToast, modal, banner, h,
+    openDossier: null, openMigration: null,
+    get ready() { return ready; },
+    whenReady: null,
+  };
+  globalThis.LattesCert = LC;
+
+  LC.whenReady = (async () => {
+    try { await loadSettings(); } catch (err) { console.error('[Lattes Cert] Configurações:', err); }
+    try {
+      await store.loadAll();
+    } catch (err) {
+      console.error('[Lattes Cert] Falha ao abrir o banco de anexos:', err);
+    }
+    ready = true;
+    scan();
+  })();
 })();

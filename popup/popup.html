@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lattes Certificados</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <img src="../icons/icon48.png" alt="" width="32" height="32">
+    <div>
+      <h1>Lattes Certificados</h1>
+      <p class="muted" id="status">Comprovantes vinculados ao seu Currículo Lattes</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <h2>Gerar dossiê em PDF</h2>
+        <p class="muted">Capa personalizada, sumário clicável e todos os comprovantes em um único arquivo.</p>
+      </div>
+    </div>
+    <button type="button" class="primary" id="dossie" disabled>Abra o seu currículo no Lattes</button>
+  </section>
+
+  <section class="card">
+    <label class="row switch-row" for="linkedin">
+      <div>
+        <h2>Controle do LinkedIn</h2>
+        <p class="muted">Mostra um botão <span class="in">in</span> em cada atividade para você marcar o que já publicou no LinkedIn. Nada é enviado ao LinkedIn.</p>
+      </div>
+      <span class="switch">
+        <input type="checkbox" id="linkedin" role="switch">
+        <span class="track" aria-hidden="true"></span>
+      </span>
+    </label>
+    <p class="muted small" id="li-count" hidden></p>
+  </section>
+
+  <section class="card" id="mig" hidden>
+    <h2>Comprovantes da versão anterior</h2>
+    <p class="muted" id="mig-text"></p>
+    <button type="button" class="secondary" id="mig-btn" hidden>Restaurar neste currículo</button>
+  </section>
+
+  <footer class="muted small">Os arquivos ficam no seu computador. Nada é enviado para servidores.</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,8 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Lattes Certificados",
-  "version": "2.0.0",
-  "description": "Anexe comprovantes PDF às atividades do seu currículo Lattes",
+  "version": "2.1.0",
+  "description": "Anexe comprovantes PDF às atividades do seu currículo Lattes e gere um dossiê de comprovação",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "Lattes Certificados",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
   "content_scripts": [
     {
       "matches": [
@@ -10,9 +20,20 @@
         "*://lattes.cnpq.br/*",
         "*://buscatextual.cnpq.br/*"
       ],
-      "js": ["content.js"],
+      "js": ["content.js", "migracao.js", "dossie/ui.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dossie/builder.js",
+        "lib/pdf-lib.esm.min.js",
+        "lib/pdf.min.js",
+        "lib/pdf.worker.min.js"
+      ],
+      "matches": ["https://busca-cv-lattes.cnpq.br/*"]
     }
   ],
   "icons": {

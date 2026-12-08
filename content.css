@@ -1,14 +1,15 @@
 /* Lattes Certificados — estilos injetados no currículo
    Paleta alinhada ao Padrão Digital gov.br usado pelo novo Lattes. */
 
-/* Grupo de ícones, na mesma linha do texto do item.
+/* ═══ Ícones ao lado de cada item ═══════════════════════════════════════════
    A margem direita negativa anula a largura do grupo (e do espaço que o
-   precede) no fluxo do texto: ele nunca força uma quebra de linha nem
-   fica sozinho numa linha — no limite, "pendura" na margem direita. */
+   precede) no fluxo do texto: ele nunca força uma quebra de linha nem fica
+   sozinho numa linha — no limite, "pendura" na margem direita. */
 .lc-wrap {
   position: relative;
   display: inline-flex !important;
   align-items: center;
+  gap: 2px;
   margin: -3px -32px -3px 4px;
   padding: 0;
   vertical-align: middle;
@@ -18,6 +19,13 @@
   text-indent: 0;
   user-select: none;
   -webkit-user-select: none;
+}
+.lc-wrap.lc-wrap--li { margin-right: -58px; }
+
+.lc-wrap .lc-main {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 /* Botão base — "all: unset" isola dos estilos de botão do site */
@@ -56,7 +64,7 @@
   outline-offset: 1px;
 }
 
-/* ── Sem anexo: clipe discreto, realça ao passar o mouse no item ───────────── */
+/* Sem anexo: clipe discreto, realça ao passar o mouse no item */
 .lc-wrap .lc-btn--empty { opacity: .35; }
 .lc-host:hover .lc-btn--empty { opacity: .7; }
 .lc-wrap .lc-btn--empty:hover,
@@ -66,7 +74,7 @@
   background: rgba(19, 81, 180, .1);
 }
 
-/* ── Com anexo: selo PDF vermelho, sempre visível ──────────────────────────── */
+/* Com anexo: selo PDF vermelho, sempre visível */
 .lc-wrap .lc-btn--attached {
   color: #c0392b;
   background: rgba(192, 57, 43, .09);
@@ -76,30 +84,38 @@
   background: rgba(192, 57, 43, .18);
 }
 
-/* ── Lápis e X: mini barra flutuante à direita do PDF ─────────────────────────
-   Aparece ao passar o mouse ou navegar pelo teclado, sem empurrar o texto. */
+/* Lápis e X: mini barra flutuante acima do PDF (não empurra o texto) */
 .lc-wrap .lc-tools {
   position: absolute;
-  left: 100%;
-  top: 50%;
+  left: 50%;
+  bottom: calc(100% + 5px);
   z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 2px 2px 5px;
+  padding: 2px;
   border-radius: 8px;
   background: #fff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .06);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .07);
   opacity: 0;
   visibility: hidden;
-  transform: translate(-4px, -50%);
+  transform: translate(-50%, 4px);
   transition: opacity .15s ease, transform .15s ease, visibility 0s linear .15s;
 }
-.lc-wrap:hover .lc-tools,
-.lc-wrap:focus-within .lc-tools {
+/* ponte invisível entre o PDF e a barra, para o mouse não "perder" o hover */
+.lc-wrap .lc-tools::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 7px;
+}
+.lc-wrap .lc-main:hover .lc-tools,
+.lc-wrap .lc-main:focus-within .lc-tools {
   opacity: 1;
   visibility: visible;
-  transform: translate(0, -50%);
+  transform: translate(-50%, 0);
   transition: opacity .15s ease, transform .15s ease, visibility 0s;
 }
 
@@ -114,9 +130,21 @@
   background: rgba(192, 57, 43, .1);
 }
 
+/* LinkedIn (opcional): contorno discreto; preenchido quando publicado */
+.lc-wrap .lc-btn--li { opacity: .35; }
+.lc-host:hover .lc-btn--li { opacity: .7; }
+.lc-wrap .lc-btn--li:hover,
+.lc-wrap .lc-btn--li:focus-visible { opacity: 1; color: #0a66c2; background: rgba(10, 102, 194, .1); }
+.lc-wrap .lc-btn--li svg { stroke-width: 1.9; }
+.lc-wrap .lc-btn--li.is-on { opacity: 1; color: #0a66c2; }
+.lc-wrap .lc-btn--li.is-on .lc-li-box { fill: #0a66c2; stroke: #0a66c2; }
+.lc-wrap .lc-btn--li.is-on .lc-li-glyph { stroke: #fff; }
+.lc-wrap .lc-btn--li.is-on:hover { background: rgba(10, 102, 194, .12); }
+
 /* Telas de toque (sem hover): lápis e X sempre à mostra, na própria linha */
 @media (hover: none) {
-  .lc-wrap .lc-btn--empty { opacity: .6; }
+  .lc-wrap .lc-btn--empty,
+  .lc-wrap .lc-btn--li { opacity: .6; }
   .lc-wrap .lc-tools {
     position: static;
     padding: 0;
@@ -126,27 +154,283 @@
     visibility: visible;
     transform: none;
   }
+  .lc-wrap .lc-tools::after { display: none; }
 }
 
+/* ═══ Botão "Gerar dossiê PDF" na barra do currículo ═══════════════════════ */
+.lc-dossie-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  margin: 4px 0 4px 8px;
+  border: 1px solid #1351b4;
+  border-radius: 999px;
+  background: #1351b4;
+  color: #fff;
+  font: 600 16.8px/1 Rawline, Raleway, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.lc-dossie-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.lc-dossie-btn:hover { background: #0c326f; border-color: #0c326f; }
+.lc-dossie-btn:focus-visible { outline: 4px dashed #c2850c; outline-offset: 4px; }
+
+/* ═══ Janela (modal) ════════════════════════════════════════════════════════ */
+.lc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(7, 29, 65, .45);
+  opacity: 0;
+  transition: opacity .2s ease;
+  font: 400 15px/1.5 Rawline, Raleway, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.lc-overlay--visible { opacity: 1; }
+.lc-overlay *, .lc-overlay *::before, .lc-overlay *::after { box-sizing: border-box; }
+
+.lc-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(92vh, 900px);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .3);
+  transform: translateY(10px) scale(.985);
+  transition: transform .2s ease;
+  overflow: hidden;
+}
+.lc-modal--wide { width: min(960px, 100%); }
+.lc-overlay--visible .lc-modal { transform: none; }
+
+.lc-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid #e6e6e6;
+}
+.lc-modal__title { margin: 0; font: 600 20px/1.3 Rawline, Raleway, sans-serif; color: #1351b4; }
+.lc-modal__subtitle { margin: 4px 0 0; font-size: 14px; color: #666; }
+.lc-modal__close {
+  all: unset;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #555;
+  cursor: pointer;
+}
+.lc-modal__close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.lc-modal__close:hover { background: rgba(19, 81, 180, .1); color: #1351b4; }
+.lc-modal__close:focus-visible { outline: 3px dashed #c2850c; }
+.lc-modal__close:disabled { opacity: .3; cursor: default; }
+
+.lc-modal__body { flex: 1 1 auto; overflow: auto; padding: 18px 24px; }
+.lc-modal__body p { margin: 0 0 12px; }
+.lc-modal__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid #e6e6e6;
+}
+.lc-modal__foot:empty { display: none; }
+
+/* Botões gov.br */
+.lc-overlay .lc-primary, .lc-overlay .lc-secondary, .lc-banner .lc-primary, .lc-banner .lc-secondary, .lc-overlay .lc-link {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font: 600 15px/1.2 Rawline, Raleway, sans-serif;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color .15s ease, color .15s ease;
+}
+.lc-overlay .lc-primary, .lc-banner .lc-primary { background: #1351b4; color: #fff; }
+.lc-overlay .lc-primary:hover, .lc-banner .lc-primary:hover { background: #0c326f; }
+.lc-overlay .lc-primary:disabled { background: #b5c6e2; cursor: default; }
+.lc-overlay .lc-secondary, .lc-banner .lc-secondary { border: 1px solid #1351b4; color: #1351b4; background: #fff; }
+.lc-overlay .lc-secondary:hover, .lc-banner .lc-secondary:hover { background: rgba(19, 81, 180, .08); }
+.lc-overlay .lc-link { margin-right: auto; padding: 0 8px; color: #555; text-decoration: underline; }
+.lc-overlay .lc-link:hover { color: #1351b4; }
+.lc-overlay button:focus-visible, .lc-banner button:focus-visible { outline: 3px dashed #c2850c; outline-offset: 2px; }
+
+.lc-muted { color: #666; font-size: 13.5px; }
+.lc-error { color: #b42318; font-weight: 600; }
+.lc-h3 { margin: 0 0 12px; font: 600 16px/1.3 Rawline, Raleway, sans-serif; color: #333; }
+
+/* Formulário */
+.lc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 28px; }
+@media (max-width: 760px) { .lc-grid { grid-template-columns: 1fr; } }
+.lc-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+.lc-field__label { font-weight: 600; font-size: 14px; color: #333; }
+.lc-field__hint { font-size: 12.5px; color: #777; }
+.lc-input {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #888;
+  border-radius: 6px;
+  background: #fff;
+  font: 400 15px/1.4 Rawline, Raleway, "Segoe UI", sans-serif;
+  color: #222;
+}
+textarea.lc-input { min-height: 70px; resize: vertical; white-space: pre-wrap; }
+.lc-input::placeholder { color: #999; }
+.lc-input:focus { border-color: #1351b4; box-shadow: 0 0 0 3px rgba(19, 81, 180, .18); }
+
+.lc-swatches { display: flex; gap: 10px; }
+.lc-swatch {
+  all: unset;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--c);
+  cursor: pointer;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0, 0, 0, .12);
+  transition: box-shadow .15s ease, transform .12s ease;
+}
+.lc-swatch[aria-checked="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--c); }
+.lc-swatch:hover { transform: scale(1.08); }
+.lc-swatch:focus-visible { outline: 3px dashed #c2850c; outline-offset: 4px; }
+
+.lc-check { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; font-size: 14px; cursor: pointer; }
+.lc-check input, .lc-sec input, .lc-pick input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: #1351b4; flex: none; cursor: pointer; }
+
+/* Seleção de seções/itens */
+.lc-secs {
+  margin: 8px 0 12px;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid #e3e3e3;
+  border-radius: 8px;
+}
+.lc-sec + .lc-sec { border-top: 1px solid #ececec; }
+.lc-sec > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+.lc-sec > summary::-webkit-details-marker { display: none; }
+.lc-sec > summary::after { content: ""; width: 8px; height: 8px; margin-left: 4px; border-right: 2px solid #1351b4; border-bottom: 2px solid #1351b4; transform: rotate(-45deg); transition: transform .15s ease; }
+.lc-sec[open] > summary::after { transform: rotate(45deg); }
+.lc-sec > summary:hover { background: #f5f8fd; }
+.lc-sec__title { flex: 1 1 auto; }
+.lc-sec__count { min-width: 26px; padding: 1px 8px; border-radius: 999px; background: #e8eefa; color: #1351b4; font-size: 12.5px; text-align: center; }
+.lc-sec__items { padding: 2px 12px 10px 40px; }
+.lc-pick { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: 13.5px; cursor: pointer; }
+.lc-pick__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lc-pick__file { color: #888; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lc-choice { margin: 12px 0; padding: 12px 14px; border: 1px solid #e3e3e3; border-radius: 8px; }
+.lc-choice p { margin: 4px 0 0; }
+
+/* Progresso */
+.lc-progress-text { font-weight: 600; }
+.lc-progress { height: 8px; margin: 10px 0 16px; border-radius: 999px; background: #e8eefa; overflow: hidden; }
+.lc-progress__bar { width: 0; height: 100%; border-radius: inherit; background: #1351b4; transition: width .25s ease; }
+
+/* Revisão (migração / relatório do dossiê) */
+.lc-review { margin: 10px 0; border: 1px solid #e3e3e3; border-radius: 8px; padding: 0; }
+.lc-review > summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; font-weight: 600; }
+.lc-review > p { margin: 10px 12px 6px; }
+.lc-review__count { min-width: 30px; padding: 2px 8px; border-radius: 999px; text-align: center; font-size: 13px; background: #e8eefa; color: #1351b4; }
+.lc-review--ok .lc-review__count { background: #e3f5e1; color: #168821; }
+.lc-review--warn { border-color: #f0d58c; }
+.lc-review--warn .lc-review__count { background: #fff5c2; color: #8a6100; }
+.lc-review--error .lc-review__count { background: #fde0db; color: #b42318; }
+.lc-review--error > p { color: #b42318; }
+.lc-review__list { margin: 0; padding: 4px 16px 12px 34px; font-size: 13px; max-height: 260px; overflow: auto; }
+.lc-review__list li { margin: 6px 0; }
+.lc-review__list--choices li { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px dashed #e6e6e6; }
+.lc-select {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #888;
+  border-radius: 6px;
+  background: #fff;
+  font: 400 13.5px/1.3 Rawline, Raleway, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.lc-select:focus { border-color: #1351b4; box-shadow: 0 0 0 3px rgba(19, 81, 180, .18); }
+.lc-select.lc-select--dup { border-color: #b42318; box-shadow: 0 0 0 3px rgba(180, 35, 24, .18); }
+
+/* ═══ Aviso flutuante (banner) ═════════════════════════════════════════════ */
+.lc-banner {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2147481000;
+  display: flex;
+  gap: 14px;
+  width: min(420px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border-radius: 12px;
+  border-left: 5px solid #1351b4;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .22);
+  font: 400 14.5px/1.45 Rawline, Raleway, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity .25s ease, transform .25s ease;
+}
+.lc-banner--visible { opacity: 1; transform: none; }
+.lc-banner__icon { flex: none; width: 28px; height: 28px; color: #1351b4; }
+.lc-banner__icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lc-banner__title { display: block; margin-bottom: 4px; font-weight: 700; color: #1351b4; }
+.lc-banner__text { margin: 0 0 12px; }
+.lc-banner__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lc-banner .lc-primary, .lc-banner .lc-secondary { min-height: 34px; padding: 0 16px; font-size: 14px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .lc-wrap .lc-btn,
-  .lc-wrap .lc-tools,
-  .lc-toast { transition: none !important; }
+  .lc-wrap .lc-btn, .lc-wrap .lc-tools, .lc-toast, .lc-overlay, .lc-modal, .lc-banner { transition: none !important; }
 }
 
 /* Alto contraste do Windows: bordas do sistema para os controles continuarem visíveis */
 @media (forced-colors: active) {
   .lc-wrap .lc-btn { border: 1px solid ButtonText; }
-  .lc-wrap .lc-tools { border: 1px solid CanvasText; }
-  .lc-toast { border: 1px solid CanvasText; }
+  .lc-wrap .lc-tools, .lc-toast, .lc-modal, .lc-banner { border: 1px solid CanvasText; }
 }
 
 /* Não aparece na impressão / PDF do currículo */
 @media print {
-  .lc-wrap, .lc-toast { display: none !important; }
+  .lc-wrap, .lc-toast, .lc-overlay, .lc-banner, .lc-dossie-btn { display: none !important; }
 }
 
-/* ── Toast ─────────────────────────────────────────────────────────────────── */
+/* ═══ Toast ════════════════════════════════════════════════════════════════ */
 .lc-toast {
   position: fixed;
   left: 50%;
