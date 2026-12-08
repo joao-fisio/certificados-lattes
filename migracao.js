@@ -167,23 +167,36 @@
   // Passo 2 — no currículo novo: restaurar
   // ══════════════════════════════════════════════════════════════════════════
 
-  // Índice de arquivos da pasta (só montado se algum caminho não bater)
+  // Índice de arquivos da pasta (só montado se algum caminho não bater).
+  // Pastas que o navegador não consegue listar — caminhos com mais de 260
+  // caracteres no Windows, pastas "_files" de páginas web salvas, arquivos de
+  // sistema, permissões — são puladas, sem interromper a busca.
   async function indexFolder(dir, onCount) {
     const byName = new Map();
+    const skipped = [];
     let count = 0;
     async function walk(d, path, depth) {
-      if (depth > 10) return;
-      for await (const [name, handle] of d.entries()) {
-        if (handle.kind === 'directory') await walk(handle, path.concat(name), depth + 1);
-        else if (/\.pdf$/i.test(name)) {
-          const k = name.toLowerCase();
-          if (!byName.has(k)) byName.set(k, []);
-          byName.get(k).push({ handle, path: path.concat(name) });
-          if (++count % 50 === 0 && onCount) onCount(count);
+      if (depth > 12) return;
+      try {
+        for await (const [name, handle] of d.entries()) {
+          try {
+            if (handle.kind === 'directory') await walk(handle, path.concat(name), depth + 1);
+            else if (/\.pdf$/i.test(name)) {
+              const k = name.toLowerCase();
+              if (!byName.has(k)) byName.set(k, []);
+              byName.get(k).push({ handle, path: path.concat(name) });
+              if (++count % 50 === 0 && onCount) onCount(count);
+            }
+          } catch (err) {
+            skipped.push(path.concat(name).join('/'));
+          }
         }
+      } catch (err) {
+        skipped.push(path.join('/') || '(pasta principal)');
       }
     }
     await walk(dir, [], 0);
+    if (skipped.length) console.warn('[Lattes Cert] Pastas que o navegador não conseguiu ler (ignoradas):', skipped);
     return byName;
   }
 
@@ -267,7 +280,10 @@
         const getIndex = async () => idx || (idx = await indexFolder(dir, (n) => setP(`Procurando arquivos na pasta (${n})…`, 0.5)));
         const handles = [];
         for (let i = 0; i < exp.length; i++) {
-          handles.push(await locate(dir, exp[i], getIndex));
+          // um arquivo problemático vira "não encontrado", nunca derruba a análise
+          let fh = null;
+          try { fh = await locate(dir, exp[i], getIndex); } catch (err) { console.warn('[Lattes Cert] Não localizado:', exp[i].name, err); }
+          handles.push(fh);
           if (i % 10 === 0) setP(`Localizando os arquivos na pasta (${i + 1}/${exp.length})…`, 0.35 + 0.55 * (i / exp.length));
         }
         m.setBusy(false);
@@ -275,7 +291,9 @@
       } catch (err) {
         console.error('[Lattes Cert]', err);
         m.setBusy(false);
-        m.body.replaceChildren(h('p.lc-error', { text: 'Algo deu errado ao analisar a pasta. Tente novamente.' }));
+        m.body.replaceChildren(
+          h('p.lc-error', { text: 'Algo deu errado ao analisar a pasta. Tente novamente.' }),
+          h('p.lc-muted', { text: 'Detalhe técnico: ' + ((err && (err.name + ': ' + err.message)) || String(err)) }));
         m.foot.replaceChildren(h('button.lc-secondary', { type: 'button', text: 'Fechar', onclick: () => m.close() }));
       }
     });
