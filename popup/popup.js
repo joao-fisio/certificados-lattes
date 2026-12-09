@@ -31,7 +31,7 @@
   const btn = $('dossie');
   if (info && info.isCv) {
     btn.disabled = false;
-    btn.textContent = info.attached ? `Gerar dossiê (${info.attached} comprovante${info.attached === 1 ? '' : 's'})` : 'Gerar dossiê deste currículo';
+    btn.textContent = info.attached ? `Gerar relatório (${info.attached} comprovante${info.attached === 1 ? '' : 's'})` : 'Gerar relatório deste currículo';
     $('status').textContent = info.attached
       ? `${info.attached} comprovante${info.attached === 1 ? '' : 's'} neste currículo`
       : 'Nenhum comprovante anexado neste currículo ainda';

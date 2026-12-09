@@ -1,4 +1,4 @@
-// Lattes Certificados — janela "Gerar dossiê" (content script)
+// Lattes Certificados — janela "Gerar relatório" (content script)
 // A montagem do PDF fica em dossie/builder.js, carregado só quando necessário.
 
 (function () {
@@ -127,6 +127,9 @@
     skipBtn.addEventListener('click', () => onDone());
   }
 
+  const DEFAULT_TITLE = 'Relatório de Comprovação do Currículo Lattes';
+  const OLD_TITLE = 'Dossiê de Comprovação do Currículo Lattes'; // padrão da v2.1.0
+
   // ── Janela principal ──────────────────────────────────────────────────────
   async function openDossier() {
     await LC.whenReady;
@@ -134,7 +137,7 @@
     if (!cv) return;
     if (document.querySelector('.lc-overlay')) return;
 
-    const m = LC.modal({ title: 'Gerar dossiê de comprovação', subtitle: 'Um PDF único com capa, sumário clicável e os comprovantes anexados', wide: true });
+    const m = LC.modal({ title: 'Gerar relatório de comprovação', subtitle: 'Um PDF único com capa, sumário clicável e os comprovantes anexados', wide: true });
     m.body.append(h('p.lc-progress-text', { text: 'Abrindo todas as seções do currículo…' }));
     await LC.expandAllSections();
     const sections = collect(cv);
@@ -152,7 +155,7 @@
     const nameOnPage = (document.querySelector('h1.nome') || {}).textContent || '';
     const field = (label, input, hint) => h('label.lc-field', null, h('span.lc-field__label', { text: label }), input, hint ? h('span.lc-field__hint', { text: hint }) : null);
 
-    const fTitle = h('input.lc-input', { type: 'text', value: prefs.title || 'Dossiê de Comprovação do Currículo Lattes', maxlength: '120' });
+    const fTitle = h('input.lc-input', { type: 'text', value: (prefs.title && prefs.title !== OLD_TITLE) ? prefs.title : DEFAULT_TITLE, maxlength: '120' });
     const fSub = h('input.lc-input', { type: 'text', value: prefs.subtitle || '', placeholder: 'Ex.: Concurso Público — Edital nº 12/2026 — Professor Adjunto', maxlength: '200' });
     const fName = h('input.lc-input', { type: 'text', value: nameOnPage.replace(/\s+/g, ' ').trim(), maxlength: '120' });
     const fInfo = h('textarea.lc-input', { rows: '3', placeholder: 'Opcional — ex.: Inscrição nº 0123 · Área: Fisioterapia', maxlength: '600' });
@@ -219,7 +222,7 @@
     gen.addEventListener('click', () => {
       const chosen = checks.filter((c) => c.cb.checked);
       const cover = {
-        title: fTitle.value.trim() || 'Dossiê de Comprovação do Currículo Lattes',
+        title: fTitle.value.trim() || DEFAULT_TITLE,
         subtitle: fSub.value.trim(),
         name: fName.value.trim(),
         info: fInfo.value.trim(),
@@ -236,7 +239,7 @@
 
   async function build(m, sections, chosen, cover, options) {
     m.setBusy(true);
-    m.setTitle('Gerando o dossiê…');
+    m.setTitle('Gerando o relatório…');
     const status = h('p.lc-progress-text', { text: 'Preparando…' });
     const bar = h('div.lc-progress', null, h('div.lc-progress__bar'));
     m.body.replaceChildren(status, bar, h('p.lc-muted', { text: 'Os arquivos são lidos do seu computador e o PDF é montado aqui mesmo, no navegador.' }));
@@ -287,12 +290,12 @@
       url = URL.createObjectURL(blob);
       const safe = (cover.name || 'Lattes').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
       const d = new Date();
-      const fname = `Dossie_Lattes_${safe}_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.pdf`;
+      const fname = `Relatorio_Lattes_${safe}_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.pdf`;
       const download = () => { const a = h('a', { href: url, download: fname }); document.body.append(a); a.click(); a.remove(); };
       download();
 
       m.setBusy(false);
-      m.setTitle('Dossiê pronto!');
+      m.setTitle('Relatório pronto!');
       const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
       const notes = [];
       if (report.rasterized.length) notes.push(h('div.lc-review.lc-review--info', null, h('p', { text: `${report.rasterized.length} comprovante(s) protegidos contra cópia foram incluídos como imagem de alta resolução:` }),
@@ -310,11 +313,11 @@
       const close = m.close;
       m.close = () => { close(); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
     } catch (err) {
-      console.error('[Lattes Cert] Dossiê:', err);
+      console.error('[Lattes Cert] Relatório:', err);
       m.setBusy(false);
-      m.setTitle('Não foi possível gerar o dossiê');
+      m.setTitle('Não foi possível gerar o relatório');
       const msg = /memory|allocation|Array buffer/i.test(String(err && err.message))
-        ? 'O dossiê ficou grande demais para a memória do navegador. Tente gerar com menos comprovantes (ou separe em mais de um arquivo).'
+        ? 'O relatório ficou grande demais para a memória do navegador. Tente gerar com menos comprovantes (ou separe em mais de um arquivo).'
         : 'Ocorreu um erro inesperado ao montar o PDF. Tente novamente; se persistir, desmarque o último comprovante anexado e gere de novo.';
       m.body.replaceChildren(h('p.lc-error', { text: msg }), h('p.lc-muted', { text: String(err && err.message || err) }));
       m.foot.replaceChildren(h('button.lc-primary', { type: 'button', text: 'Fechar', onclick: () => m.close() }));

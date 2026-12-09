@@ -1,6 +1,6 @@
-// Lattes Certificados — montagem do dossiê em PDF
+// Lattes Certificados — montagem do relatório em PDF
 //
-// Módulo ES carregado sob demanda (só quando o usuário gera um dossiê).
+// Módulo ES carregado sob demanda (só quando o usuário gera um relatório).
 // Entrada: dados da capa + seções/grupos/itens com os bytes de cada comprovante.
 // Saída: PDF único com capa, sumário clicável, marcadores (painel lateral),
 // páginas de abertura por seção e comprovantes identificados.
@@ -365,7 +365,7 @@ export async function buildDossier(input) {
 
   // 5) Capa e sumário com links
   onProgress('Criando links e marcadores…', 0.96);
-  drawCover(out, coverPage, cover, fonts, color, { items: allItems.length, sections: sections.length, total });
+  drawCover(out, coverPage, cover, fonts, color);
   tocPages.forEach((lines, i) => drawTocPage(out, tocPageObjs[i], lines, i, fonts, color, TOC, total, i + 2));
 
   // 6) Marcadores (painel lateral do leitor de PDF)
@@ -384,7 +384,7 @@ export async function buildDossier(input) {
   ];
   buildOutline(out, outline);
 
-  out.setTitle(cover.title || 'Dossiê de comprovação — Currículo Lattes', { showInWindowTitleBar: true });
+  out.setTitle(cover.title || 'Relatório de comprovação — Currículo Lattes', { showInWindowTitleBar: true });
   if (cover.name) out.setAuthor(cover.name);
   if (cover.subtitle) out.setSubject(cover.subtitle);
   out.setCreator('Lattes Certificados (extensão de navegador)');
@@ -409,7 +409,7 @@ function shortLabel(s) {
 }
 
 // ── Páginas geradas ─────────────────────────────────────────────────────────
-function drawCover(doc, page, c, fonts, color, stats) {
+function drawCover(doc, page, c, fonts, color) {
   const [W, H] = A4;
   page.drawRectangle({ x: 0, y: 0, width: 16, height: H, color });
   page.drawRectangle({ x: 16, y: 0, width: 5, height: H, color: tint(color, 0.7) });
@@ -419,7 +419,7 @@ function drawCover(doc, page, c, fonts, color, stats) {
   const maxW = W - x - 70;
   page.drawText(spaced('CURRÍCULO LATTES'), { x, y, size: 10, font: fonts.bold, color });
   y -= 46;
-  for (const line of wrap(c.title || 'Dossiê de Comprovação', fonts.bold, 30, maxW, 4)) {
+  for (const line of wrap(c.title || 'Relatório de Comprovação', fonts.bold, 30, maxW, 4)) {
     page.drawText(line, { x, y, size: 30, font: fonts.bold, color: GRAY_900 });
     y -= 36;
   }
@@ -453,9 +453,6 @@ function drawCover(doc, page, c, fonts, color, stats) {
 
   // Rodapé da capa
   let by = 150;
-  const stat = `${stats.items} comprovante${stats.items === 1 ? '' : 's'} em ${stats.sections} seç${stats.sections === 1 ? 'ão' : 'ões'}  ·  ${stats.total} páginas`;
-  page.drawText(winAnsi(stat), { x, y: by, size: 10, font: fonts.regular, color: GRAY_600 });
-  by -= 18;
   if (c.lattesId) {
     page.drawText(winAnsi(`ID Lattes: ${c.lattesId}`), { x, y: by, size: 10, font: fonts.regular, color: GRAY_600 });
     by -= 18;

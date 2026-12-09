@@ -142,7 +142,7 @@
   const notifyOtherTabs = () => { try { channel && channel.postMessage('changed'); } catch (_) {} };
 
   // ══════════════════════════════════════════════════════════════════════════
-  // Configurações da extensão (chrome.storage.local) — LinkedIn, dossiê, migração
+  // Configurações da extensão (chrome.storage.local) — LinkedIn, relatório, migração
   // ══════════════════════════════════════════════════════════════════════════
 
   const ext = (() => {
@@ -396,7 +396,7 @@
     return t ? t.textContent.replace(/\s+/g, ' ').trim() : panel.id.replace(/-panel$/, '');
   }
 
-  // Rótulo limpo do item (usado no dossiê, na migração e nos registros)
+  // Rótulo limpo do item (usado no relatório, na migração e nos registros)
   function labelOf(item) {
     const el = item.host;
     const t = (sel) => rawText(q(el, sel));
@@ -626,6 +626,7 @@
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     linkedin: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="lc-li-box" x="2.75" y="2.75" width="18.5" height="18.5" rx="4"/><path class="lc-li-glyph" d="M7.75 10.75v5.75M7.75 7.6v.05M11.25 16.5v-5.75m0 2.4c0-1.55 1.05-2.65 2.5-2.65s2.5 1.05 2.5 2.65v3.35"/></svg>',
+    report: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
     book: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="7" x2="16" y2="7"/><line x1="9" y1="11" x2="14" y2="11"/></svg>',
   };
 
@@ -696,7 +697,7 @@
     return null;
   }
 
-  // Botão "Gerar dossiê" na barra de ações do currículo
+  // Botão "Gerar relatório" na barra de ações do currículo
   function ensureToolbar() {
     if (MODE !== 'modern' || !currentCvId()) return;
     const bar = document.querySelector('.cv-topbar .anchors-actions, .anchors-actions');
@@ -704,8 +705,9 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'lc-dossie-btn';
-    b.title = 'Gerar um PDF único com capa, sumário clicável e todos os comprovantes anexados';
-    b.innerHTML = ICONS.book + '<span>Gerar dossiê PDF</span>';
+    b.title = 'Gerar relatório em PDF com os comprovantes';
+    b.setAttribute('aria-label', 'Gerar relatório em PDF com os comprovantes');
+    b.innerHTML = ICONS.report;
     b.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -918,7 +920,7 @@
     return { el, close };
   }
 
-  // Expande todas as seções do currículo (necessário para dossiê e migração)
+  // Expande todas as seções do currículo (necessário para o relatório e a migração)
   async function expandAllSections() {
     const closed = [...document.querySelectorAll('.accordion-header[aria-expanded="false"]')];
     if (closed.length) {

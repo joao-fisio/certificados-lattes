@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Lattes Certificados",
-  "version": "2.1.0",
-  "description": "Anexe comprovantes PDF às atividades do seu currículo Lattes e gere um dossiê de comprovação",
+  "version": "2.1.1",
+  "description": "Anexe comprovantes PDF às atividades do seu currículo Lattes e gere um relatório de comprovação",
   "permissions": ["storage"],
   "action": {
     "default_title": "Lattes Certificados",
