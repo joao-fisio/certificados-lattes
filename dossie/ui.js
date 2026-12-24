@@ -7,12 +7,46 @@
   if (!LC || LC.MODE !== 'modern') return;
   const { h } = LC;
 
-  const COLORS = [
-    ['#1351b4', 'Azul'], ['#0c6b3f', 'Verde'], ['#8a1c2b', 'Vinho'], ['#3a3a4a', 'Grafite'], ['#5b2a86', 'Roxo'],
-  ];
   const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const longDate = (d = new Date()) => `${d.getDate()} de ${MONTHS[d.getMonth()]} de ${d.getFullYear()}`;
-  const trim = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  // ── Rótulo do sumário: ano numa coluna própria e descrição começando pelo título ──
+  // As produções do Lattes abrem com a lista de autores ("CONCEIÇÃO, J. P.; …"),
+  // que esconde justamente o que identifica cada comprovante.
+  const AUTHOR = /^\p{Lu}[\p{Lu}'’ -]*, ?(?:(?:\p{Lu}\.[ -]?)+|\p{Lu}[\p{Lu}'’ -]+(?=[;.]))/u;
+  function stripAuthors(s) {
+    let rest = s;
+    for (let m = AUTHOR.exec(rest); m; m = AUTHOR.exec(rest)) {
+      rest = rest.slice(m[0].length);
+      const sep = /^\s*;\s*/.exec(rest);
+      if (sep) { rest = rest.slice(sep[0].length); continue; }
+      rest = rest.replace(/^[\s.]+/, '');
+      return rest.length >= 4 ? rest : s;
+    }
+    return s; // formato não reconhecido: mantém o texto original
+  }
+  function splitLabel(full) {
+    const p = /^(?:\d{2}\/)?(\d{4})(?:\s*-\s*(?:(?:\d{2}\/)?(\d{4})|atual|(em andamento)))?\s+(?=\S)/i.exec(full);
+    if (p) {
+      const open = !p[2] && /-/.test(p[0]);
+      const year = open ? `${p[1]}–atual` : (p[2] && p[2] !== p[1] ? `${p[1]}–${p[2]}` : p[1]);
+      return { year, title: full.slice(p[0].length) };
+    }
+    const y = /(?<!\b[pvn])[.,]\s+((?:19|20)\d{2})(?=[.,]|\s*\()/.exec(full);
+    return { year: y ? y[1] : '', title: stripAuthors(full) };
+  }
+  // Itens seguidos do mesmo grupo (tipo de produção, instituição…)
+  function byGroup(entries) {
+    const groups = [];
+    for (const e of entries) {
+      let g = groups[groups.length - 1];
+      if (!g || g.title !== e.group) { g = { title: e.group, entries: [] }; groups.push(g); }
+      g.entries.push(e);
+    }
+    return groups;
+  }
 
   // ── Coleta dos itens com comprovante, na ordem do currículo ───────────────
   function collect(cv) {
@@ -24,7 +58,8 @@
       if (!rec) continue;
       let s = byPanel.get(it.panel);
       if (!s) { s = { title: LC.sectionTitle(it.panel), entries: [] }; byPanel.set(it.panel, s); sections.push(s); }
-      s.entries.push({ rec, group: LC.groupOf(it), label: LC.labelOf(it) });
+      const label = LC.labelOf(it).replace(/\.? — /, '. '); // "curso — instituição"
+      s.entries.push({ rec, group: LC.groupOf(it), label, ...splitLabel(label) });
     }
     // comprovantes cujo item não aparece mais no currículo (editado/removido no Lattes)
     const seen = new Set(items.map((i) => i.key));
@@ -32,7 +67,7 @@
     if (orphans.length) {
       sections.push({
         title: 'Outros comprovantes', orphan: true,
-        entries: orphans.map((rec) => ({ rec, group: null, label: rec.label || rec.name })),
+        entries: orphans.map((rec) => { const label = rec.label || rec.name; return { rec, group: null, label, ...splitLabel(label) }; }),
       });
     }
     return sections;
@@ -84,7 +119,7 @@
       h('p', null, 'O navegador precisa da sua autorização para ler ', count, ' nesta sessão.'),
       h('div.lc-choice', null,
         h('strong', { text: 'Recomendado: autorizar a pasta dos certificados' }),
-        h('p.lc-muted', { text: `Escolha a pasta onde você guarda os certificados${root ? ` (ex.: “${root.name}”)` : ''}. Uma única autorização vale para todos os arquivos dentro dela — e, se você marcar “Permitir sempre”, nem será preciso repetir nas próximas vezes.` })),
+        h('p.lc-muted', { text: `Escolha a pasta onde você guarda os certificados${root ? ` (por exemplo, “${root.name}”)` : ''}. Uma única autorização vale para todos os arquivos dentro dela. Se você marcar “Permitir sempre”, não será preciso repetir nas próximas vezes.` })),
       h('div.lc-choice', null,
         h('strong', { text: 'Ou autorizar arquivo por arquivo' }),
         h('p.lc-muted', { text: 'O navegador mostra um pedido para cada arquivo.' })),
@@ -137,7 +172,7 @@
     if (!cv) return;
     if (document.querySelector('.lc-overlay')) return;
 
-    const m = LC.modal({ title: 'Gerar relatório de comprovação', subtitle: 'Um PDF único com capa, sumário clicável e os comprovantes anexados', wide: true });
+    const m = LC.modal({ title: 'Relatório de comprovação' });
     m.body.append(h('p.lc-progress-text', { text: 'Abrindo todas as seções do currículo…' }));
     await LC.expandAllSections();
     const sections = collect(cv);
@@ -152,88 +187,160 @@
     }
 
     const { dossie: prefs = {} } = await LC.ext.get('dossie');
-    const nameOnPage = (document.querySelector('h1.nome') || {}).textContent || '';
-    const field = (label, input, hint) => h('label.lc-field', null, h('span.lc-field__label', { text: label }), input, hint ? h('span.lc-field__hint', { text: hint }) : null);
+    const clean = (el) => ((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
+    const nameOnPage = clean(document.querySelector('h1.nome > span') || document.querySelector('h1.nome'));
+    const instOnPage = clean(document.querySelector('.id-card .inst-line'));
 
-    const fTitle = h('input.lc-input', { type: 'text', value: (prefs.title && prefs.title !== OLD_TITLE) ? prefs.title : DEFAULT_TITLE, maxlength: '120' });
-    const fSub = h('input.lc-input', { type: 'text', value: prefs.subtitle || '', placeholder: 'Ex.: Concurso Público — Edital nº 12/2026 — Professor Adjunto', maxlength: '200' });
-    const fName = h('input.lc-input', { type: 'text', value: nameOnPage.replace(/\s+/g, ' ').trim(), maxlength: '120' });
-    const fInfo = h('textarea.lc-input', { rows: '3', placeholder: 'Opcional — ex.: Inscrição nº 0123 · Área: Fisioterapia', maxlength: '600' });
-    fInfo.value = prefs.info || '';
-    const fPlace = h('input.lc-input', { type: 'text', value: prefs.place || '', placeholder: 'Ex.: Florianópolis', maxlength: '60' });
-    let color = prefs.color || COLORS[0][0];
-    const swatches = h('div.lc-swatches', { role: 'radiogroup', 'aria-label': 'Cor de destaque' }, COLORS.map(([c, n]) => {
-      const b = h('button.lc-swatch', { type: 'button', role: 'radio', title: n, 'aria-label': n, 'aria-checked': String(c === color), style: `--c:${c}` });
-      b.addEventListener('click', () => { color = c; swatches.querySelectorAll('.lc-swatch').forEach((x) => x.setAttribute('aria-checked', String(x === b))); });
-      return b;
+    // ── Capa: a folha é o próprio formulário ──
+    const oneLine = (el) => { el.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }); return el; };
+    const text = (cls, label, value, placeholder, maxlength) =>
+      h('textarea.' + cls, { rows: '1', 'aria-label': label, value: value || '', placeholder, maxlength: String(maxlength), spellcheck: 'false' });
+
+    const fName = oneLine(text('lc-sheet__name', 'Nome', nameOnPage, 'Nome completo', 120));
+    const fTag = oneLine(text('lc-sheet__tag', 'Linha abaixo do nome', prefs.tagline != null ? prefs.tagline : instOnPage, 'Instituição ou formação', 160));
+    const fTitle = oneLine(text('lc-sheet__title', 'Título do documento', (prefs.title && prefs.title !== OLD_TITLE) ? prefs.title : DEFAULT_TITLE, DEFAULT_TITLE, 120));
+
+    const HINTS = { Finalidade: 'Concurso público, edital nº 12/2026', 'Informações': 'Número de inscrição, área' };
+    const rowsEl = h('div.lc-sheet__rows');
+    function addRow({ label = '', value = '' } = {}) {
+      const l = h('input.lc-sheet__label', { type: 'text', 'aria-label': 'Rótulo da linha', value: label, placeholder: 'Rótulo', maxlength: '40', spellcheck: 'false' });
+      const v = text('lc-sheet__value', 'Texto da linha', value, HINTS[label] || 'Texto', 600);
+      const del = h('button.lc-sheet__del', { type: 'button', 'aria-label': 'Remover linha', title: 'Remover linha', html: LC.ICONS.x });
+      const row = h('div.lc-sheet__row', null, l, v, del);
+      del.addEventListener('click', () => { row.remove(); addBtn.focus(); });
+      rowsEl.append(row);
+      return l;
+    }
+    const addBtn = h('button.lc-text-btn', { type: 'button', text: 'Adicionar linha', onclick: () => addRow().focus() });
+    (Array.isArray(prefs.rows) ? prefs.rows : [
+      { label: 'Finalidade', value: prefs.subtitle }, // campos da v2.1
+      { label: 'Informações', value: prefs.info },
+    ]).forEach(addRow);
+    const readRows = () => [...rowsEl.children].map((r) => ({
+      label: r.querySelector('input').value.trim(), value: r.querySelector('textarea').value.trim(),
     }));
+
+    const fPlace = h('input.lc-sheet__place', { type: 'text', 'aria-label': 'Cidade', value: prefs.place || '', placeholder: 'Cidade', maxlength: '60' });
+    const cvLink = `https://lattes.cnpq.br/${cv}`;
+    const sheet = h('div.lc-sheet', null,
+      fName, fTag, fTitle, rowsEl,
+      h('div.lc-sheet__row', null, h('span.lc-sheet__label', { text: 'Currículo Lattes' }), h('span.lc-sheet__fixed', { text: cvLink })),
+      h('div.lc-sheet__row', null, h('span.lc-sheet__label', { text: 'Data' }), h('span.lc-sheet__date', null, fPlace, h('span', { text: longDate() }))),
+      addBtn);
+
+    // ── Sumário: escolha do que entra ──
+    const leaves = [];  // { cb, el, e, hay }
+    const parents = []; // { cb, leaves } de seções e grupos
+    const parentBox = (label, own) => {
+      const cb = h('input', { type: 'checkbox', checked: true, 'aria-label': label });
+      // com o filtro ativo, marca ou desmarca só o que está à vista
+      cb.addEventListener('change', () => { own.forEach((l) => { if (!l.el.hidden) l.cb.checked = cb.checked; }); refresh(); });
+      parents.push({ cb, leaves: own });
+      return cb;
+    };
+    const secs = sections.map((s) => {
+      const own = [];
+      const groups = byGroup(s.entries).map((g) => {
+        const gl = g.entries.map((e) => {
+          const cb = h('input', { type: 'checkbox', checked: true, onchange: refresh });
+          const el = h('label.lc-pick', { title: `${e.label}\n\nArquivo: ${e.rec.name}` }, cb,
+            h('span.lc-pick__year', { text: e.year }), h('span.lc-pick__text', { text: e.title }));
+          return { cb, el, e, hay: fold([s.title, g.title, e.label, e.rec.name].join(' ')) };
+        });
+        leaves.push(...gl); own.push(...gl);
+        const head = g.title ? h('label.lc-pickgroup', null, parentBox(g.title, gl), h('span', { text: g.title })) : null;
+        return { leaves: gl, el: h('div.lc-group' + (g.entries.some((e) => e.year.length > 4) ? '' : '.lc-group--short'), null, head, gl.map((l) => l.el)) };
+      });
+      const num = h('span.lc-sec__num');
+      const count = h('span.lc-sec__count');
+      const el = h('details.lc-sec', null,
+        h('summary', null, parentBox(s.title, own), num, h('span.lc-sec__title', { text: s.title }), count),
+        h('div.lc-sec__items', null, groups.map((g) => g.el)));
+      return { el, num, count, groups, leaves: own };
+    });
+
+    const counter = h('span.lc-count', { 'aria-live': 'polite' });
+    const allBtn = h('button.lc-text-btn', { type: 'button' });
+    allBtn.addEventListener('click', () => {
+      const vis = leaves.filter((l) => !l.el.hidden);
+      const on = !vis.every((l) => l.cb.checked);
+      vis.forEach((l) => { l.cb.checked = on; });
+      refresh();
+    });
+    const filter = h('input.lc-filter', { type: 'search', placeholder: 'Filtrar por título, ano ou arquivo', 'aria-label': 'Filtrar comprovantes' });
+    const nothing = h('p.lc-muted.lc-secs__none', { text: 'Nenhum comprovante com esse texto.', hidden: true });
+    let openBefore = null;
+    filter.addEventListener('input', () => {
+      const words = fold(filter.value).split(/\s+/).filter(Boolean);
+      if (words.length && !openBefore) openBefore = secs.map((s) => s.el.open);
+      leaves.forEach((l) => { l.el.hidden = !words.every((w) => l.hay.includes(w)); });
+      secs.forEach((s, i) => {
+        s.groups.forEach((g) => { g.el.hidden = g.leaves.every((l) => l.el.hidden); });
+        s.el.hidden = s.groups.every((g) => g.el.hidden);
+        s.el.open = words.length ? true : (openBefore ? openBefore[i] : s.el.open);
+      });
+      if (!words.length) openBefore = null;
+      nothing.hidden = secs.some((s) => !s.el.hidden);
+      refresh();
+    });
+    function refresh() {
+      for (const p of parents) {
+        const on = p.leaves.filter((l) => l.cb.checked).length;
+        p.cb.checked = on === p.leaves.length;
+        p.cb.indeterminate = on > 0 && on < p.leaves.length;
+      }
+      // a numeração mostrada é a que sairá no PDF
+      let n = 0;
+      for (const s of secs) {
+        const on = s.leaves.filter((l) => l.cb.checked).length;
+        s.num.textContent = on ? String(++n) : '';
+        s.el.classList.toggle('is-off', !on);
+        s.count.textContent = on === s.leaves.length ? String(on) : `${on} de ${s.leaves.length}`;
+      }
+      const chosen = leaves.filter((l) => l.cb.checked).length;
+      counter.textContent = chosen === total ? plural(total, 'comprovante') : `${chosen} de ${plural(total, 'comprovante')}`;
+      const vis = leaves.filter((l) => !l.el.hidden);
+      allBtn.textContent = vis.length && vis.every((l) => l.cb.checked) ? 'Desmarcar todos' : 'Marcar todos';
+      gen.disabled = !chosen;
+    }
+
+    // ── Formato ──
     const optSections = h('input', { type: 'checkbox', checked: prefs.sectionPages !== false });
     const optStamp = h('input', { type: 'checkbox', checked: prefs.stamp !== false });
 
-    // Seleção de seções e itens
-    const counter = h('span.lc-muted');
-    const checks = [];
-    const sectionEls = sections.map((s) => {
-      const all = h('input', { type: 'checkbox', checked: true });
-      const boxes = s.entries.map((e) => {
-        const cb = h('input', { type: 'checkbox', checked: true });
-        checks.push({ cb, e, s });
-        cb.addEventListener('change', sync);
-        return h('label.lc-pick', null, cb,
-          h('span.lc-pick__text', null, h('span', { text: trim(e.label, 160) }), h('span.lc-pick__file', { text: e.rec.name })));
-      });
-      function sync() {
-        const on = boxes.filter((b) => b.querySelector('input').checked).length;
-        all.checked = on === boxes.length;
-        all.indeterminate = on > 0 && on < boxes.length;
-        updateCount();
-      }
-      all.addEventListener('change', () => { boxes.forEach((b) => { b.querySelector('input').checked = all.checked; }); all.indeterminate = false; updateCount(); });
-      return h('details.lc-sec', null,
-        h('summary', null, all, h('span.lc-sec__title', { text: s.title }), h('span.lc-sec__count', { text: String(s.entries.length) })),
-        h('div.lc-sec__items', null, boxes));
-    });
-    function updateCount() {
-      const n = checks.filter((c) => c.cb.checked).length;
-      counter.textContent = `${n} de ${total} comprovante${total === 1 ? '' : 's'} selecionado${n === 1 ? '' : 's'}`;
-      gen.disabled = !n;
-    }
-
     const gen = h('button.lc-primary', { type: 'button', text: 'Gerar PDF' });
+    m.dialog.classList.add('lc-modal--report');
     m.body.replaceChildren(
-      h('div.lc-grid', null,
-        h('section.lc-col', null,
-          h('h3.lc-h3', { text: 'Capa' }),
-          field('Título', fTitle),
-          field('Finalidade / concurso', fSub, 'Aparece logo abaixo do título.'),
-          field('Nome', fName),
-          field('Informações adicionais', fInfo),
-          field('Cidade (para a data)', fPlace),
-          h('div.lc-field', null, h('span.lc-field__label', { text: 'Cor de destaque' }), swatches)),
-        h('section.lc-col', null,
-          h('h3.lc-h3', { text: 'Conteúdo' }), counter,
-          h('div.lc-secs', null, sectionEls),
-          h('label.lc-check', null, optSections, h('span', { text: 'Página de abertura para cada seção' })),
-          h('label.lc-check', null, optStamp, h('span', { text: 'Identificar cada página dos comprovantes (nº do documento e da página, com link para o sumário)' })))),
-    );
+      h('section.lc-desk', { 'aria-label': 'Capa' },
+        h('p.lc-desk__hint', { text: 'Edite a capa direto na folha. O que ficar vazio não é impresso.' }), sheet),
+      h('section.lc-index', { 'aria-label': 'Sumário' },
+        h('div.lc-index__head', null, h('h3.lc-h3', { text: 'Sumário' }), counter, allBtn),
+        filter,
+        h('div.lc-secs', null, secs.map((s) => s.el), nothing),
+        h('div.lc-format', null,
+          h('label.lc-check', null, optSections, h('span', { text: 'Folha de abertura em cada seção' })),
+          h('label.lc-check', null, optStamp, h('span', { text: 'Numerar as páginas dos comprovantes' })))));
     m.foot.replaceChildren(h('button.lc-secondary', { type: 'button', text: 'Cancelar', onclick: () => m.close() }), gen);
-    updateCount();
+    refresh();
 
     gen.addEventListener('click', () => {
-      const chosen = checks.filter((c) => c.cb.checked);
+      const chosen = leaves.filter((l) => l.cb.checked).map((l) => l.e);
+      const one = (el) => el.value.replace(/\s+/g, ' ').trim();
+      const rows = readRows();
+      const city = fPlace.value.trim();
+      const title = one(fTitle) || DEFAULT_TITLE;
       const cover = {
-        title: fTitle.value.trim() || DEFAULT_TITLE,
-        subtitle: fSub.value.trim(),
-        name: fName.value.trim(),
-        info: fInfo.value.trim(),
-        dateText: (fPlace.value.trim() ? fPlace.value.trim() + ', ' : '') + longDate(),
-        color,
-        lattesId: cv,
-        cvUrl: `https://lattes.cnpq.br/${cv}`,
+        name: one(fName), tagline: one(fTag), title,
+        rows: [
+          ...rows.filter((r) => r.value),
+          { label: 'Currículo Lattes', value: cvLink, url: cvLink },
+          { label: 'Data', value: (city ? city + ', ' : '') + longDate() },
+        ],
       };
       const options = { sectionPages: optSections.checked, stamp: optStamp.checked };
-      LC.ext.set({ dossie: { title: cover.title, subtitle: cover.subtitle, info: cover.info, place: fPlace.value.trim(), color, ...options } }).catch(() => {});
-      ensureAccess(m, chosen.map((c) => c.e.rec), () => build(m, sections, chosen, cover, options));
+      LC.ext.set({ dossie: { title, tagline: cover.tagline, rows: rows.filter((r) => r.label || r.value), place: city, ...options } }).catch(() => {});
+      m.dialog.classList.remove('lc-modal--report');
+      ensureAccess(m, chosen.map((e) => e.rec), () => build(m, sections, chosen, cover, options));
     });
   }
 
@@ -246,21 +353,19 @@
     m.foot.replaceChildren();
 
     // Monta a estrutura numerada (Seção > Grupo > Itens) só com os itens escolhidos
-    const chosenSet = new Set(chosen.map((c) => c.e));
+    const chosenSet = new Set(chosen);
     const outSections = [];
     for (const s of sections) {
       const entries = s.entries.filter((e) => chosenSet.has(e));
       if (!entries.length) continue;
       const si = outSections.length + 1;
-      const groups = [];
       let k = 0;
-      for (const e of entries) {
-        let g = groups[groups.length - 1];
-        if (!g || g.title !== e.group) { g = { title: e.group, items: [] }; groups.push(g); }
-        k++;
-        g.items.push({
-          number: `${si}.${k}`,
-          label: e.label,
+      const groups = byGroup(entries).map((g) => ({
+        title: g.title,
+        items: g.entries.map((e) => ({
+          number: `${si}.${++k}`,
+          year: e.year,
+          label: e.title,
           fileName: e.rec.name,
           getBytes: async () => {
             try {
@@ -274,8 +379,8 @@
               throw er;
             }
           },
-        });
-      }
+        })),
+      }));
       outSections.push({ title: s.title, groups });
     }
 
@@ -295,16 +400,16 @@
       download();
 
       m.setBusy(false);
-      m.setTitle('Relatório pronto!');
+      m.setTitle('Relatório pronto');
       const mb = (bytes.length / 1048576).toFixed(1).replace('.', ',');
       const notes = [];
-      if (report.rasterized.length) notes.push(h('div.lc-review.lc-review--info', null, h('p', { text: `${report.rasterized.length} comprovante(s) protegidos contra cópia foram incluídos como imagem de alta resolução:` }),
-        h('ul.lc-review__list', null, report.rasterized.map((r) => h('li', { text: `${r.number} — ${r.fileName}` })))));
-      if (report.failed.length) notes.push(h('div.lc-review.lc-review--error', null, h('p', { text: `${report.failed.length} comprovante(s) não puderam ser incluídos (há uma página de aviso no lugar):` }),
-        h('ul.lc-review__list', null, report.failed.map((r) => h('li', { text: `${r.number} — ${r.fileName}: ${r.reason}` })))));
+      if (report.rasterized.length) notes.push(h('div.lc-review.lc-review--info', null, h('p', { text: `${plural(report.rasterized.length, 'arquivo protegido entrou', 'arquivos protegidos entraram')} como imagem de alta resolução:` }),
+        h('ul.lc-review__list', null, report.rasterized.map((r) => h('li', { text: `${r.number}  ${r.fileName}` })))));
+      if (report.failed.length) notes.push(h('div.lc-review.lc-review--error', null, h('p', { text: `${plural(report.failed.length, 'comprovante não pôde', 'comprovantes não puderam')} ser incluído${report.failed.length === 1 ? '' : 's'}. No lugar há uma página de aviso:` }),
+        h('ul.lc-review__list', null, report.failed.map((r) => h('li', { text: `${r.number}  ${r.fileName}: ${r.reason}` })))));
       m.body.replaceChildren(
         h('p', { text: `O download de “${fname}” começou.` }),
-        h('p.lc-muted', { text: `${report.items} comprovante(s) · ${report.pages} páginas · ${mb} MB` }),
+        h('p.lc-muted', { text: `${plural(report.items, 'comprovante')}, ${report.pages} páginas, ${mb} MB` }),
         ...notes);
       m.foot.replaceChildren(
         h('button.lc-secondary', { type: 'button', text: 'Baixar novamente', onclick: download }),

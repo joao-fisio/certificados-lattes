@@ -866,14 +866,14 @@
     return el;
   }
 
-  function modal({ title, subtitle, wide = false, onClose }) {
+  function modal({ title, subtitle, onClose }) {
     const prevFocus = document.activeElement;
     const body = h('div.lc-modal__body');
     const foot = h('div.lc-modal__foot');
     const closeBtn = h('button.lc-modal__close', { type: 'button', 'aria-label': 'Fechar', html: ICONS.x });
     const titleEl = h('h2.lc-modal__title', { id: 'lc-modal-title', text: title });
     const sub = subtitle ? h('p.lc-modal__subtitle', { text: subtitle }) : null;
-    const dialog = h('div.lc-modal' + (wide ? '.lc-modal--wide' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lc-modal-title' },
+    const dialog = h('div.lc-modal', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lc-modal-title' },
       h('div.lc-modal__head', null, h('div', null, titleEl, sub), closeBtn), body, foot);
     const overlay = h('div.lc-overlay', null, dialog);
     let busy = false;
@@ -891,6 +891,8 @@
       },
     };
     function onKey(e) {
+      // num campo de busca preenchido, o Esc do navegador limpa o texto; só o próximo fecha
+      if (e.target.type === 'search' && e.target.value) return;
       if (e.key === 'Escape' && !busy) { e.stopPropagation(); api.close(); }
     }
     closeBtn.addEventListener('click', () => { if (!busy) api.close(); });

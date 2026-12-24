@@ -11,14 +11,16 @@ import {
 } from '../lib/pdf-lib.esm.min.js';
 
 const A4 = [595.28, 841.89];
-const M = { left: 62, right: 56, top: 64, bottom: 58 };
-const CONTENT_W = A4[0] - M.left - M.right;
+const M = { left: 56, right: 56, top: 70, bottom: 62 };
+const RIGHT = A4[0] - M.right;
+const CONTENT_W = RIGHT - M.left;
 
-const GRAY_900 = rgb(0.13, 0.13, 0.15);
-const GRAY_600 = rgb(0.38, 0.38, 0.42);
-const GRAY_400 = rgb(0.62, 0.62, 0.66);
-const GRAY_200 = rgb(0.86, 0.86, 0.89);
-const WHITE = rgb(1, 1, 1);
+// Só preto, branco e cinzas: o documento precisa ficar igual impresso
+const gray = (v) => rgb(v, v, v);
+const INK = gray(0);
+const MUTED = gray(0.42);
+const LINE = gray(0.78);
+const WHITE = gray(1);
 
 // ── Texto: as fontes padrão do PDF usam a codificação WinAnsi (CP-1252) ─────
 const CP1252_EXTRA = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
@@ -39,15 +41,6 @@ export function winAnsi(s) {
     out += /^[\x20-\x7e\xa0-\xff]+$/.test(base) ? base : '?';
   }
   return out;
-}
-
-function hexToRgb(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-  const n = parseInt(m ? m[1] : '1351b4', 16);
-  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
-}
-function tint(c, t) { // mistura com branco (t = 0 → cor, 1 → branco)
-  return rgb(c.red + (1 - c.red) * t, c.green + (1 - c.green) * t, c.blue + (1 - c.blue) * t);
 }
 
 function wrap(text, font, size, maxW, maxLines = Infinity) {
@@ -152,11 +145,11 @@ function visualFrame(page) {
   return { rot, vw, vh, map, angle: degrees(rot === 0 ? 0 : (rot === 90 ? 90 : rot === 180 ? 180 : 270)) };
 }
 
-function stampPage(doc, page, fonts, color, text, tocPage) {
+function stampPage(doc, page, fonts, text, tocPage) {
   const f = visualFrame(page);
   const size = Math.max(6.5, Math.min(8, f.vw / 75));
-  const tw = fonts.bold.widthOfTextAtSize(text, size);
-  const padX = 7, h = size + 7;
+  const tw = fonts.regular.widthOfTextAtSize(text, size);
+  const padX = 5, h = size + 6;
   const w = tw + padX * 2;
   const margin = Math.max(6, Math.min(14, f.vw * 0.018));
   const u = f.vw - w - margin;
@@ -164,10 +157,10 @@ function stampPage(doc, page, fonts, color, text, tocPage) {
   const o = f.map(u, v);
   page.drawRectangle({
     x: o.x, y: o.y, width: w, height: h, rotate: f.angle,
-    color: WHITE, opacity: 0.92, borderColor: color, borderWidth: 0.7, borderOpacity: 0.9,
+    color: WHITE, opacity: 0.94, borderColor: LINE, borderWidth: 0.5,
   });
   const t = f.map(u + padX, v + (h - size) / 2 + size * 0.22);
-  page.drawText(text, { x: t.x, y: t.y, size, font: fonts.bold, color, rotate: f.angle });
+  page.drawText(text, { x: t.x, y: t.y, size, font: fonts.regular, color: INK, rotate: f.angle });
   // retângulo clicável (alinhado aos eixos do PDF)
   const c = [f.map(u, v), f.map(u + w, v), f.map(u, v + h), f.map(u + w, v + h)];
   const xs = c.map((p) => p.x), ys = c.map((p) => p.y);
@@ -175,9 +168,9 @@ function stampPage(doc, page, fonts, color, text, tocPage) {
 }
 
 function footer(page, fonts, n, total) {
-  const s = `${n} / ${total}`;
+  const s = winAnsi(`Página ${n} de ${total}`);
   const size = 8;
-  page.drawText(s, { x: A4[0] - M.right - fonts.regular.widthOfTextAtSize(s, size), y: 30, size, font: fonts.regular, color: GRAY_400 });
+  page.drawText(s, { x: RIGHT - fonts.regular.widthOfTextAtSize(s, size), y: 30, size, font: fonts.regular, color: MUTED });
 }
 
 // ── Carregamento dos comprovantes ───────────────────────────────────────────
@@ -240,19 +233,17 @@ async function loadSource(bytes, onPage) {
 // ── Montagem ────────────────────────────────────────────────────────────────
 /**
  * @param {object} input
- *  cover: { title, subtitle, name, info, dateText, color, lattesId, cvUrl }
+ *  cover: { name, tagline, title, rows: [{ label, value, url? }] }
  *  options: { sectionPages: boolean, stamp: boolean }
- *  sections: [{ title, groups: [{ title, items: [{ number, label, fileName, getBytes: async () => Uint8Array }] }] }]
+ *  sections: [{ title, groups: [{ title, items: [{ number, year, label, fileName, getBytes: async () => Uint8Array }] }] }]
  *  onProgress: (text, fraction) => void
  */
 export async function buildDossier(input) {
   const { cover = {}, options = {}, sections = [], onProgress = () => {} } = input;
-  const color = hexToRgb(cover.color);
   const out = await PDFDocument.create();
   const fonts = {
     regular: await out.embedFont(StandardFonts.Helvetica),
     bold: await out.embedFont(StandardFonts.HelveticaBold),
-    italic: await out.embedFont(StandardFonts.HelveticaOblique),
   };
 
   const allItems = [];
@@ -279,26 +270,39 @@ export async function buildDossier(input) {
 
   // 2) Planeja o sumário (linhas e páginas) para conhecer a numeração final
   onProgress('Organizando o sumário…', 0.62);
-  const TOC = { title: 26, section: 11.5, group: 9, item: 9, lh: 12.2, numW: 34, pageW: 30 };
+  // Colunas: número da seção | número do documento | ano | descrição | página
+  const TOC = {
+    section: 10.5, group: 9, item: 9, lh: 11.8,
+    sub: M.left + 20, year: M.left + 50, text: M.left + 105, pageW: 28,
+  };
+  const textW = RIGHT - TOC.pageW - TOC.text;
   const tocLines = []; // { type, height, ... }
   sections.forEach((s, si) => {
-    tocLines.push({ type: 'section', s, si, height: 30 });
-    s.groups.forEach((g) => {
-      if (g.title) tocLines.push({ type: 'group', g, height: 17, lines: wrap(g.title.toUpperCase(), fonts.bold, TOC.group, CONTENT_W - TOC.numW - TOC.pageW, 1) });
+    tocLines.push({ type: 'section', s, si, height: 34, title: wrap(s.title, fonts.bold, TOC.section, RIGHT - TOC.pageW - TOC.sub, 1)[0] || '' });
+    s.groups.forEach((g, gi) => {
+      if (g.title) tocLines.push({ type: 'group', g, s, si, height: gi ? 23 : 17, title: wrap(g.title, fonts.bold, TOC.group, RIGHT - TOC.pageW - TOC.sub, 1)[0] });
       g.items.forEach((it) => {
-        const lines = wrap(it.label, fonts.regular, TOC.item, CONTENT_W - TOC.numW - TOC.pageW - 10, 2);
-        tocLines.push({ type: 'item', it, lines, height: lines.length * TOC.lh + 5 });
+        const lines = wrap(it.label, fonts.regular, TOC.item, textW, 2);
+        tocLines.push({ type: 'item', it, s, si, lines, height: lines.length * TOC.lh + 4.5 });
       });
     });
   });
-  const tocFirstTop = A4[1] - M.top - 64; // abaixo do título "Sumário"
-  const tocTop = A4[1] - M.top;
   const tocPages = [[]];
-  let y = tocFirstTop;
-  for (const line of tocLines) {
-    // não deixa um título de seção/grupo sozinho no pé da página
-    const need = line.type === 'item' ? line.height : line.height + 26;
-    if (y - need < M.bottom) { tocPages.push([]); y = tocTop; }
+  let y = A4[1] - M.top - 32; // abaixo do título "Sumário"
+  for (let i = 0; i < tocLines.length; i++) {
+    const line = tocLines[i];
+    // um título de seção ou grupo nunca fica sozinho no pé da página
+    let need = line.height;
+    for (let j = i; tocLines[j].type !== 'item' && tocLines[j + 1]; j++) need += tocLines[j + 1].height;
+    if (y - need < M.bottom) {
+      tocPages.push([]);
+      y = A4[1] - M.top + 12;
+      if (line.type !== 'section') {
+        const cont = { type: 'cont', s: line.s, si: line.si, height: 26, y };
+        tocPages[tocPages.length - 1].push(cont);
+        y -= cont.height;
+      }
+    }
     line.y = y;
     tocPages[tocPages.length - 1].push(line);
     y -= line.height;
@@ -327,13 +331,11 @@ export async function buildDossier(input) {
     if (options.sectionPages) {
       const p = out.addPage(A4);
       s.page = p;
-      drawSectionPage(p, s, si, fonts, color, total);
-      addLink(out, p, [M.left, 24, A4[0] - M.right, 44], tocPageObjs[0]);
     }
     for (const g of s.groups) {
       for (const it of g.items) {
         onProgress(`Montando ${it.number} — ${done + 1} de ${allItems.length}…`, 0.62 + (done / allItems.length) * 0.33);
-        const stampText = winAnsi(`Doc. ${it.number}  ·  p. ${it.pageNo}`);
+        const stampText = winAnsi(`Doc. ${it.number}, p. ${it.pageNo}`);
         let pages = [];
         if (it.src.kind === 'pdf') {
           pages = await out.copyPages(it.src.doc, it.src.doc.getPageIndices());
@@ -349,14 +351,14 @@ export async function buildDossier(input) {
           it.src.images = null;
         } else {
           const p = out.addPage(A4);
-          drawErrorPage(p, it, fonts, color);
+          drawErrorPage(p, it, fonts);
           pages.push(p);
         }
         it.page = pages[0];
         if (!s.page) s.page = pages[0];
         if (!g.page) g.page = pages[0];
         pages.forEach((p, k) => {
-          if (options.stamp !== false) stampPage(out, p, fonts, color, stampText.replace(/p\. \d+$/, `p. ${it.pageNo + k}`), tocPageObjs[0]);
+          if (options.stamp !== false) stampPage(out, p, fonts, stampText.replace(/p\. \d+$/, `p. ${it.pageNo + k}`), tocPageObjs[0]);
         });
         done++;
       }
@@ -365,8 +367,9 @@ export async function buildDossier(input) {
 
   // 5) Capa e sumário com links
   onProgress('Criando links e marcadores…', 0.96);
-  drawCover(out, coverPage, cover, fonts, color);
-  tocPages.forEach((lines, i) => drawTocPage(out, tocPageObjs[i], lines, i, fonts, color, TOC, total, i + 2));
+  drawCover(out, coverPage, cover, fonts);
+  tocPages.forEach((lines, i) => drawTocPage(out, tocPageObjs[i], lines, i, fonts, TOC, total));
+  if (options.sectionPages) sections.forEach((s, si) => drawSectionPage(out, s, si, fonts, total, tocPageObjs[0]));
 
   // 6) Marcadores (painel lateral do leitor de PDF)
   const outline = [
@@ -384,9 +387,8 @@ export async function buildDossier(input) {
   ];
   buildOutline(out, outline);
 
-  out.setTitle(cover.title || 'Relatório de comprovação — Currículo Lattes', { showInWindowTitleBar: true });
+  out.setTitle(cover.title || 'Relatório de comprovação do Currículo Lattes', { showInWindowTitleBar: true });
   if (cover.name) out.setAuthor(cover.name);
-  if (cover.subtitle) out.setSubject(cover.subtitle);
   out.setCreator('Lattes Certificados (extensão de navegador)');
   out.setProducer('Lattes Certificados + pdf-lib');
   out.setLanguage('pt-BR');
@@ -400,176 +402,127 @@ export async function buildDossier(input) {
   return { bytes, report };
 }
 
-// Espaçamento entre letras (rótulos em caixa alta), sem depender de recursos da fonte
-function spaced(s) { return winAnsi(s).split('').join('\u00a0').replace(/\u00a0 \u00a0/g, '   '); }
-
 function shortLabel(s) {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
   return t.length > 110 ? t.slice(0, 107).trimEnd() + '…' : t;
 }
 
 // ── Páginas geradas ─────────────────────────────────────────────────────────
-function drawCover(doc, page, c, fonts, color) {
-  const [W, H] = A4;
-  page.drawRectangle({ x: 0, y: 0, width: 16, height: H, color });
-  page.drawRectangle({ x: 16, y: 0, width: 5, height: H, color: tint(color, 0.7) });
+// Título com um fio embaixo; devolve a altura em que o conteúdo continua
+function heading(page, text, y, size, font, maxLines = 3) {
+  const lines = wrap(text, font, size, CONTENT_W, maxLines);
+  lines.forEach((line, i) => page.drawText(line, { x: M.left, y: y - i * size * 1.2, size, font, color: INK }));
+  const ruleY = y - (lines.length - 1) * size * 1.2 - 10;
+  page.drawLine({ start: { x: M.left, y: ruleY }, end: { x: RIGHT, y: ruleY }, thickness: 1, color: INK });
+  return ruleY - 30;
+}
 
-  let y = H - 120;
-  const x = 80;
-  const maxW = W - x - 70;
-  page.drawText(spaced('CURRÍCULO LATTES'), { x, y, size: 10, font: fonts.bold, color });
-  y -= 46;
-  for (const line of wrap(c.title || 'Relatório de Comprovação', fonts.bold, 30, maxW, 4)) {
-    page.drawText(line, { x, y, size: 30, font: fonts.bold, color: GRAY_900 });
-    y -= 36;
-  }
-  if (c.subtitle) {
-    y -= 2;
-    for (const line of wrap(c.subtitle, fonts.regular, 14, maxW, 4)) {
-      page.drawText(line, { x, y, size: 14, font: fonts.regular, color: GRAY_600 });
-      y -= 19;
-    }
-  }
-  y -= 26;
-  page.drawRectangle({ x, y, width: 56, height: 3, color });
-  y -= 44;
-  if (c.name) {
-    for (const line of wrap(c.name, fonts.bold, 20, maxW, 2)) {
-      page.drawText(line, { x, y, size: 20, font: fonts.bold, color: GRAY_900 });
-      y -= 26;
-    }
-  }
-  if (c.info) {
-    y -= 4;
-    for (const para of String(c.info).split(/\r?\n/)) {
-      if (!para.trim()) { y -= 8; continue; }
-      for (const line of wrap(para, fonts.regular, 11.5, maxW)) {
-        if (y < 230) break;
-        page.drawText(line, { x, y, size: 11.5, font: fonts.regular, color: GRAY_600 });
-        y -= 16;
+// Tabela de rótulo e valor, a mesma na capa e nos avisos
+function table(doc, page, rows, y, fonts) {
+  const size = 9.6, lh = 14;
+  const labelW = 108, x = M.left + 120;
+  for (const r of rows) {
+    const paras = String(r.value ?? '').split(/\r?\n/).filter((p) => p.trim());
+    if (!paras.length) continue;
+    const label = wrap(r.label || '', fonts.bold, size, labelW, 3);
+    const lines = paras.flatMap((p) => wrap(p, fonts.regular, size, RIGHT - x));
+    label.forEach((t, i) => page.drawText(t, { x: M.left, y: y - i * lh, size, font: fonts.bold, color: INK }));
+    let yy = y;
+    for (const t of lines) {
+      if (yy < M.bottom) break;
+      page.drawText(t, { x, y: yy, size, font: fonts.regular, color: INK });
+      if (r.url) {
+        const w = fonts.regular.widthOfTextAtSize(t, size);
+        page.drawLine({ start: { x, y: yy - 2 }, end: { x: x + w, y: yy - 2 }, thickness: 0.5, color: MUTED });
+        addLink(doc, page, [x - 2, yy - 4, x + w + 2, yy + size], r.url);
       }
+      yy -= lh;
     }
-  }
-
-  // Rodapé da capa
-  let by = 150;
-  if (c.lattesId) {
-    page.drawText(winAnsi(`ID Lattes: ${c.lattesId}`), { x, y: by, size: 10, font: fonts.regular, color: GRAY_600 });
-    by -= 18;
-  }
-  if (c.cvUrl) {
-    const label = winAnsi('Ver o currículo na Plataforma Lattes');
-    const w = fonts.bold.widthOfTextAtSize(label, 10);
-    page.drawText(label, { x, y: by, size: 10, font: fonts.bold, color });
-    page.drawLine({ start: { x, y: by - 2 }, end: { x: x + w, y: by - 2 }, thickness: 0.6, color });
-    addLink(doc, page, [x - 2, by - 5, x + w + 2, by + 11], c.cvUrl);
-    by -= 18;
-  }
-  if (c.dateText) {
-    page.drawText(winAnsi(c.dateText), { x, y: 80, size: 11, font: fonts.bold, color: GRAY_900 });
+    y -= Math.max(label.length, lines.length) * lh + 9.5;
+    if (y < M.bottom) break;
   }
 }
 
-function drawTocPage(doc, page, lines, index, fonts, color, T, total, pageNumber) {
-  const [W, H] = A4;
+function drawCover(doc, page, c, fonts) {
+  let y = A4[1] - 113;
+  const name = wrap(c.name || c.title || '', fonts.bold, 30, CONTENT_W, 3);
+  name.forEach((t, i) => page.drawText(t, { x: M.left, y: y - i * 35, size: 30, font: fonts.bold, color: INK }));
+  y -= (name.length - 1) * 35 + 20;
+  if (c.tagline) {
+    for (const t of wrap(c.tagline, fonts.regular, 13, CONTENT_W, 3)) {
+      page.drawText(t, { x: M.left, y, size: 13, font: fonts.regular, color: INK });
+      y -= 17;
+    }
+  }
+  y -= 27;
+  if (c.name && c.title) y = heading(page, c.title, y, 15, fonts.bold);
+  table(doc, page, c.rows || [], y, fonts);
+}
+
+function drawTocPage(doc, page, lines, index, fonts, T, total) {
+  const right = (text, y, font, size, color) =>
+    page.drawText(text, { x: RIGHT - font.widthOfTextAtSize(text, size), y, size, font, color });
+
   if (index === 0) {
-    page.drawText(winAnsi('Sumário'), { x: M.left, y: H - M.top - 26, size: T.title, font: fonts.bold, color: GRAY_900 });
-    page.drawRectangle({ x: M.left, y: H - M.top - 40, width: 40, height: 3, color });
-    const hint = winAnsi('Clique em qualquer item para ir direto ao comprovante.');
-    page.drawText(hint, { x: M.left + 52, y: H - M.top - 41, size: 8.5, font: fonts.italic, color: GRAY_400 });
+    page.drawText(winAnsi('Sumário'), { x: M.left, y: A4[1] - M.top - 14, size: 20, font: fonts.bold, color: INK });
+    right(winAnsi('Página'), A4[1] - M.top - 14, fonts.regular, 8, MUTED);
   }
-  const right = W - M.right;
-  const leader = (fromX, yy, font, size, txt) => {
-    const pw = font.widthOfTextAtSize(txt, size);
-    page.drawText(txt, { x: right - pw, y: yy, size, font, color: GRAY_600 });
-    const unit = ' .';
-    const unitW = fonts.regular.widthOfTextAtSize(unit, size);
-    const start = fromX + 4, end = right - pw - 5;
-    const n = Math.floor((end - start) / unitW);
-    if (n > 0) page.drawText(unit.repeat(n), { x: end - n * unitW, y: yy, size, font: fonts.regular, color: GRAY_400 });
-  };
-
-  for (const l of lines) {
+  lines.forEach((l, i) => {
     if (l.type === 'section') {
-      const yy = l.y - 20;
-      const num = `${l.si + 1}`;
-      page.drawRectangle({ x: M.left, y: yy - 4, width: 20, height: 16, color });
-      const nw = fonts.bold.widthOfTextAtSize(num, 9.5);
-      page.drawText(num, { x: M.left + 10 - nw / 2, y: yy + 0.5, size: 9.5, font: fonts.bold, color: WHITE });
-      const title = wrap(l.s.title, fonts.bold, T.section, CONTENT_W - T.numW - T.pageW, 1)[0];
-      page.drawText(title, { x: M.left + T.numW - 6, y: yy, size: T.section, font: fonts.bold, color });
-      const tw = fonts.bold.widthOfTextAtSize(title, T.section);
-      leader(M.left + T.numW - 6 + tw, yy, fonts.bold, T.section, String(l.s.pageNo));
-      addLink(doc, page, [M.left, yy - 6, right, yy + 14], l.s.page);
+      const y = l.y - 24;
+      // o fio separa as seções; no topo da folha ele não teria o que separar
+      if (i || index === 0) page.drawLine({ start: { x: M.left, y: l.y - 8 }, end: { x: RIGHT, y: l.y - 8 }, thickness: i ? 0.5 : 1, color: i ? LINE : INK });
+      page.drawText(String(l.si + 1), { x: M.left, y, size: T.section, font: fonts.bold, color: INK });
+      page.drawText(l.title, { x: T.sub, y, size: T.section, font: fonts.bold, color: INK });
+      right(String(l.s.pageNo), y, fonts.bold, T.section, INK);
+      addLink(doc, page, [M.left, y - 5, RIGHT, y + 12], l.s.page);
+    } else if (l.type === 'cont') {
+      const t = wrap(`${l.s.title} (continuação)`, fonts.regular, T.group, RIGHT - T.sub, 1)[0];
+      page.drawText(String(l.si + 1), { x: M.left, y: l.y - 10, size: T.group, font: fonts.regular, color: MUTED });
+      page.drawText(t, { x: T.sub, y: l.y - 10, size: T.group, font: fonts.regular, color: MUTED });
     } else if (l.type === 'group') {
-      let yy = l.y - 12;
-      for (const t of l.lines) {
-        page.drawText(t, { x: M.left + T.numW - 6, y: yy, size: T.group, font: fonts.bold, color: GRAY_600 });
-        yy -= 11;
-      }
-      addLink(doc, page, [M.left, l.y - l.height + 2, right, l.y - 2], l.g.page);
+      const y = l.y - l.height + 5.5;
+      page.drawText(l.title, { x: T.sub, y, size: T.group, font: fonts.bold, color: INK });
+      addLink(doc, page, [T.sub, y - 4, RIGHT, y + 10], l.g.page);
     } else {
-      let yy = l.y - 10;
-      page.drawText(winAnsi(l.it.number), { x: M.left + 4, y: yy, size: T.item, font: fonts.bold, color: GRAY_600 });
-      l.lines.forEach((t, k) => {
-        page.drawText(t, { x: M.left + T.numW, y: yy, size: T.item, font: fonts.regular, color: GRAY_900 });
-        if (k === l.lines.length - 1) {
-          const tw = fonts.regular.widthOfTextAtSize(t, T.item);
-          leader(M.left + T.numW + tw, yy, fonts.regular, T.item, String(l.it.pageNo));
-        } else {
-          yy -= T.lh;
-        }
-      });
-      addLink(doc, page, [M.left, l.y - l.height + 1, right, l.y - 1], l.it.page);
+      const y = l.y - 10;
+      page.drawText(winAnsi(l.it.number), { x: T.sub, y, size: T.item, font: fonts.regular, color: MUTED });
+      if (l.it.year) page.drawText(winAnsi(l.it.year), { x: T.year, y, size: T.item, font: fonts.regular, color: MUTED });
+      l.lines.forEach((t, n) => page.drawText(t, { x: T.text, y: y - n * T.lh, size: T.item, font: fonts.regular, color: INK }));
+      right(String(l.it.pageNo), y, fonts.regular, T.item, INK);
+      addLink(doc, page, [T.sub, l.y - l.height + 1.5, RIGHT, l.y - 0.5], l.it.page);
     }
-  }
-  footer(page, fonts, pageNumber, total);
+  });
+  footer(page, fonts, index + 2, total);
 }
 
-function drawSectionPage(page, s, si, fonts, color, total) {
-  const [W, H] = A4;
-  page.drawRectangle({ x: 0, y: H - 10, width: W, height: 10, color });
-  const x = M.left;
-  let y = H / 2 + 90;
-  page.drawText(spaced(`SEÇÃO ${si + 1}`), { x, y, size: 11, font: fonts.bold, color });
-  y -= 44;
-  for (const line of wrap(s.title, fonts.bold, 30, CONTENT_W, 3)) {
-    page.drawText(line, { x, y, size: 30, font: fonts.bold, color: GRAY_900 });
-    y -= 36;
-  }
-  y -= 8;
-  page.drawRectangle({ x, y, width: 56, height: 3, color });
-  y -= 30;
-  const n = s.groups.reduce((a, g) => a + g.items.length, 0);
-  page.drawText(winAnsi(`${n} comprovante${n === 1 ? '' : 's'}`), { x, y, size: 12, font: fonts.regular, color: GRAY_600 });
-  y -= 30;
-  const named = s.groups.filter((g) => g.title);
-  for (const g of named.slice(0, 14)) {
-    const label = `${g.title}  (${g.items.length})`;
-    for (const line of wrap(label, fonts.regular, 10.5, CONTENT_W, 1)) {
-      page.drawText(line, { x: x + 12, y, size: 10.5, font: fonts.regular, color: GRAY_600 });
-      page.drawCircle({ x: x + 4, y: y + 3.5, size: 1.8, color });
-      y -= 16;
-    }
+// Abertura de seção: o título e, quando houver, os grupos com a página de cada um
+function drawSectionPage(doc, s, si, fonts, total, tocPage) {
+  const page = s.page;
+  const size = 10;
+  let y = heading(page, `${si + 1}. ${s.title}`, A4[1] - 113, 22, fonts.bold);
+  for (const g of s.groups.filter((x) => x.title)) {
+    if (y < M.bottom + 20) break;
+    const t = wrap(g.title, fonts.regular, size, CONTENT_W - 50, 1)[0];
+    const n = String(g.pageNo);
+    page.drawText(t, { x: M.left, y, size, font: fonts.regular, color: INK });
+    page.drawText(n, { x: RIGHT - fonts.regular.widthOfTextAtSize(n, size), y, size, font: fonts.regular, color: INK });
+    addLink(doc, page, [M.left, y - 5, RIGHT, y + 13], g.page);
+    y -= 20;
   }
   const back = winAnsi('Voltar ao sumário');
-  page.drawText(back, { x, y: 30, size: 8.5, font: fonts.regular, color: GRAY_400 });
+  const bs = 8, bw = fonts.regular.widthOfTextAtSize(back, bs);
+  page.drawText(back, { x: M.left, y: 30, size: bs, font: fonts.regular, color: MUTED });
+  page.drawLine({ start: { x: M.left, y: 28 }, end: { x: M.left + bw, y: 28 }, thickness: 0.5, color: LINE });
+  addLink(doc, page, [M.left - 2, 24, M.left + bw + 2, 42], tocPage);
   footer(page, fonts, s.pageNo, total);
 }
 
-function drawErrorPage(page, it, fonts, color) {
-  const [W, H] = A4;
-  let y = H - 200;
-  page.drawRectangle({ x: M.left, y: y - 150, width: W - M.left - M.right, height: 190, color: tint(color, 0.93), borderColor: tint(color, 0.6), borderWidth: 1 });
-  y -= 6;
-  page.drawText(winAnsi('Comprovante não incorporado'), { x: M.left + 24, y, size: 18, font: fonts.bold, color: GRAY_900 });
-  y -= 28;
-  for (const line of wrap(it.label, fonts.regular, 10.5, W - M.left - M.right - 48, 3)) {
-    page.drawText(line, { x: M.left + 24, y, size: 10.5, font: fonts.regular, color: GRAY_600 });
-    y -= 15;
-  }
-  y -= 10;
-  page.drawText(winAnsi(`Arquivo: ${it.fileName || '—'}`), { x: M.left + 24, y, size: 10, font: fonts.bold, color: GRAY_900 });
-  y -= 16;
-  page.drawText(winAnsi(`Motivo: ${it.src.reason}`), { x: M.left + 24, y, size: 10, font: fonts.regular, color: GRAY_600 });
+function drawErrorPage(page, it, fonts) {
+  const y = heading(page, 'Comprovante não incluído', A4[1] - 113, 15, fonts.bold);
+  table(null, page, [
+    { label: 'Documento', value: `${it.number}  ${it.label}` },
+    { label: 'Arquivo', value: it.fileName || 'Sem nome' },
+    { label: 'Motivo', value: it.src.reason },
+  ], y, fonts);
 }
